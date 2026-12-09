@@ -53,6 +53,17 @@ class Canvas {
   void clear(Color c);
   void fillRect(Rect r, Color c);
   void pixel(int x, int y, Color c) { put(x, y, c); }
+  // Clips span x..x+n-1 of row y to the band and the screen; x, n become the clipped span.
+  // Returns nullptr (x, n untouched) if nothing is left. Caller writes exactly n Colors;
+  // the pointer is valid until the next band.
+  Color* rowSpan(int y, int& x, int& n) {
+    if (y < by_ || y >= by_ + bh_) return nullptr;
+    int l = x < 0 ? 0 : x, r = n > w_ - x ? w_ : x + n;
+    if (r <= l) return nullptr;
+    x = l;
+    n = r - l;
+    return buf_ + (y - by_) * w_ + l;
+  }
   void line(int x0, int y0, int x1, int y1, Color c);  // both ends inclusive
   void rect(Rect r, Color c);                          // 1 px outline inside r
   void circle(int cx, int cy, int r, Color c);

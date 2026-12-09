@@ -482,6 +482,36 @@ static int testDrops() {
   return 0;
 }
 
+// ---- 5b. rowSpan ----
+static int testRowSpan() {
+  static Color buf[SW * SH];
+  Canvas top(buf, SW, SH, 0, SH, 0), low(buf, SW, SH, BANDY, BANDH, 0);
+  int x = 5, n = 7;
+  CHECK(top.rowSpan(3, x, n) == buf + 3 * SW + 5 && x == 5 && n == 7);
+  x = -4; n = 10;
+  CHECK(top.rowSpan(0, x, n) == buf && x == 0 && n == 6);
+  x = SW - 3; n = 10;
+  CHECK(top.rowSpan(2, x, n) == buf + 2 * SW + SW - 3 && x == SW - 3 && n == 3);
+  x = -20; n = SW + 50;
+  CHECK(top.rowSpan(1, x, n) == buf + SW && x == 0 && n == SW);
+  x = 0; n = SW + 50;
+  CHECK(top.rowSpan(1, x, n) == buf + SW && x == 0 && n == SW);
+  x = 3; n = 0;
+  CHECK(top.rowSpan(1, x, n) == nullptr);
+  x = SW; n = 4;
+  CHECK(top.rowSpan(1, x, n) == nullptr && x == SW && n == 4);
+  x = -9; n = 9;
+  CHECK(top.rowSpan(1, x, n) == nullptr);
+  x = 0; n = 5;
+  CHECK(top.rowSpan(-1, x, n) == nullptr && top.rowSpan(SH, x, n) == nullptr);
+  x = 0; n = 5;
+  CHECK(low.rowSpan(BANDY - 1, x, n) == nullptr && low.rowSpan(BANDY + BANDH, x, n) == nullptr);
+  CHECK(low.rowSpan(BANDY + 1, x, n) == buf + SW && x == 0 && n == 5);
+  x = 0; n = 0x7FFFFFFF;
+  CHECK(top.rowSpan(0, x, n) == buf && x == 0 && n == SW);
+  return 0;
+}
+
 // ---- 6. color.h ----
 static int testColor() {
   CHECK(rgb(0, 0, 0) == 0 && rgb(255, 255, 255) == 0xFFFF && rgb(255, 0, 0) == 0xF800);
@@ -610,6 +640,7 @@ int main() {
   if ((rc = testScale())) return rc;
   if ((rc = testDrops())) return rc;
   if ((rc = testColor())) return rc;
+  if ((rc = testRowSpan())) return rc;
   if ((rc = testTextWidth())) return rc;
   if ((rc = testUtf8())) return rc;
   std::printf("prims: all checks passed\n");

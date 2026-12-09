@@ -51,6 +51,7 @@ Valid only inside a `RenderFn`; made by `renderFrame`. All coordinates are logic
 | `clear` | `void clear(Color c);` | |
 | `fillRect` | `void fillRect(Rect r, Color c);` | |
 | `pixel` | `void pixel(int x, int y, Color c)` | |
+| `rowSpan` | `Color* rowSpan(int y, int& x, int& n)` | Direct row output: clips the span `x..x+n-1` of row `y` to the current band and the screen, sets `x`, `n` to the clipped span and returns a pointer to its first pixel. Returns `nullptr` (x, n untouched) if nothing is left. Write exactly `n` Colors; the pointer is valid until the next band. |
 | `line` | `void line(int x0, int y0, int x1, int y1, Color c);` | both ends inclusive |
 | `rect` | `void rect(Rect r, Color c);` | 1 px outline inside r |
 | `circle` | `void circle(int cx, int cy, int r, Color c);` | |

@@ -5,6 +5,7 @@ All notable changes to Pixel Game Engine are listed here. The format follows [Ke
 ## [Unreleased]
 
 ### Added
+- `Canvas::rowSpan(y, x, n)`: clipped pointer to a row span for direct row output (one clip per row instead of one per pixel() call). Host only.
 - UTF-8 text: `Canvas::text` and `textWidth` decode UTF-8; an invalid byte draws one `?`. ASCII output is unchanged.
 - `kFont5x7` covers German `Ä Ö Ü ä ö ü ß`, Cyrillic `А..я`, `Ё`, `ё` (73 glyphs) through the new `FontRange` table. Host only.
 - `pge::FontRange` and the `Font::ranges` / `nranges` fields.
