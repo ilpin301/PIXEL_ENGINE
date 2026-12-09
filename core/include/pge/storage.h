@@ -21,6 +21,9 @@ struct SaveInfo {
   uint16_t w_chunks, h_chunks;
 };
 
+// verify=false skips the read-back pass of .tmp (autosave).
+struct SaveOptions { bool verify = true; };
+
 class Storage {
  public:
   // Allocates the I/O buffer (0 = PGE_STORAGE_IO_BYTES). OutOfMemory if the arena fails.
@@ -33,9 +36,11 @@ class Storage {
   // Whole small file. Longer than cap -> OutOfMemory; open failure -> Io.
   Error readFile(const char* path, void* buf, uint32_t cap, uint32_t& len);
   Error writeFile(const char* path, const void* data, uint32_t len);  // plain truncate + write
-  // Writes path.tmp, verifies it by read-back, then swaps it in keeping the previous good file as path.bak.
+  // Writes path.tmp, verifies it by read-back (opt.verify, default on), then swaps it in keeping the previous good file as path.bak.
   // Paths longer than PGE_PATH_MAX - 5 characters give InvalidArg. A non-deterministic producer gives Corrupt.
-  Error saveAtomic(const char* path, const SaveInfo& info, Producer produce, void* ctx);
+  // verify=false skips only the read-back; the write-pass length/CRC check (non-deterministic producer -> Corrupt), the
+  // .tmp + swap + .bak order and crash safety are unchanged; a bad write is then found at load, and path.bak keeps the previous save.
+  Error saveAtomic(const char* path, const SaveInfo& info, Producer produce, void* ctx, const SaveOptions& opt = SaveOptions());
   // Tries path, then path.bak if path failed before consume was called. CRC is verified before the first consume.
   // A consume error is returned at once without fallback. info is filled before the first consume call.
   Error loadSave(const char* path, SaveInfo& info, Consumer consume, void* ctx);

@@ -249,7 +249,7 @@ Error ChangeReader::feed(const uint8_t* p, uint32_t n) {
 Error ChangeReader::end() { return st_ == ChunkLo ? Ok : Corrupt; }
 
 Error saveGame(Storage& st, const char* path, const World& w, uint32_t game_tick, const void* blob,
-               uint32_t blob_len) {
+               uint32_t blob_len, const SaveOptions& opt) {
   SaveCtx x;
   x.w = &w;
   x.blob = blob;
@@ -263,7 +263,7 @@ Error saveGame(Storage& st, const char* path, const World& w, uint32_t game_tick
   info.game_tick = game_tick;
   info.w_chunks = w.chunksW();
   info.h_chunks = w.chunksH();
-  return st.saveAtomic(path, info, produceSave, &x);
+  return st.saveAtomic(path, info, produceSave, &x, opt);
 }
 
 Error loadGame(Storage& st, const char* path, World& w, uint32_t& game_tick, void* blob, uint32_t blob_cap,

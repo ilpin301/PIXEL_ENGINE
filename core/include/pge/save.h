@@ -78,7 +78,9 @@ class ChangeReader {
 };
 
 // Saves the world's change log and an optional game blob (ignored when blob == nullptr or blob_len == 0).
-Error saveGame(Storage& st, const char* path, const World& w, uint32_t game_tick, const void* blob, uint32_t blob_len);
+// opt.verify=false skips the .tmp read-back (see Storage::saveAtomic).
+Error saveGame(Storage& st, const char* path, const World& w, uint32_t game_tick, const void* blob, uint32_t blob_len,
+               const SaveOptions& opt = SaveOptions());
 
 // Loads a save into w, which must be the same world (seed and size in chunks) else InvalidArg and the world is
 // untouched. After the call the caller must run ensureLoaded again. On ANY other error after the world was modified

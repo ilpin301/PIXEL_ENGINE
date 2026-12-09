@@ -91,6 +91,10 @@ file. The payload is never held whole in RAM; everything goes through one I/O bu
 
 `{ uint32_t world_seed, game_tick; uint16_t w_chunks, h_chunks; }`
 
+### struct SaveOptions
+
+`{ bool verify = true; }` - `verify = false` skips the read-back pass of `.tmp` (autosave); see `saveAtomic`.
+
 ### class Storage
 
 | Signature | Meaning |
@@ -100,7 +104,7 @@ file. The payload is never held whole in RAM; everything goes through one I/O bu
 | `Error mount()` | Remembers success. Until it succeeds the other calls return `NotSupported`; without a buffer, `NotInitialized` |
 | `Error readFile(const char* path, void* buf, uint32_t cap, uint32_t& len)` | Whole small file. Longer than `cap` gives `OutOfMemory`; open failure gives `Io` |
 | `Error writeFile(const char* path, const void* data, uint32_t len)` | Plain truncate + write |
-| `Error saveAtomic(const char* path, const SaveInfo& info, Producer produce, void* ctx)` | Writes `path.tmp`, verifies it by read-back, then swaps it in keeping the previous good file as `path.bak`. Paths longer than `PGE_PATH_MAX - 5` characters give `InvalidArg`. A non-deterministic producer gives `Corrupt` |
+| `Error saveAtomic(const char* path, const SaveInfo& info, Producer produce, void* ctx, const SaveOptions& opt = SaveOptions())` | Writes `path.tmp`, verifies it by read-back (`opt.verify`, default on), then swaps it in keeping the previous good file as `path.bak`. Paths longer than `PGE_PATH_MAX - 5` characters give `InvalidArg`. A non-deterministic producer gives `Corrupt`. `verify = false` skips only the read-back; the write-pass length/CRC check (non-deterministic producer -> `Corrupt`), the .tmp + swap + .bak order and crash safety are unchanged; a bad write is then found at load, and `path.bak` keeps the previous save |
 | `Error loadSave(const char* path, SaveInfo& info, Consumer consume, void* ctx)` | Tries `path`, then `path.bak` if `path` failed before `consume` was called. CRC is verified before the first `consume`. A consume error is returned at once without fallback. `info` is filled before the first `consume` call |
 | `bool exists(const char* path) const` | Open for read succeeds |
 
@@ -143,7 +147,7 @@ Byte-fed decoder of the type-1 body; fields may be split across `feed()` calls a
 | Signature | Meaning |
 |---|---|
 | `Error writeChanges(const World& w, ByteSink& s)` | Body of a type-1 section: per changed chunk `u16 chunk, varint n_runs`, runs `varint loc_delta, varint run_len, u8 tile`. An empty log writes zero bytes. Returns early (`Ok`) once the sink is full |
-| `Error saveGame(Storage& st, const char* path, const World& w, uint32_t game_tick, const void* blob, uint32_t blob_len)` | Saves the world's change log and an optional game blob (ignored when `blob == nullptr` or `blob_len == 0`) |
+| `Error saveGame(Storage& st, const char* path, const World& w, uint32_t game_tick, const void* blob, uint32_t blob_len, const SaveOptions& opt = SaveOptions())` | Saves the world's change log and an optional game blob (ignored when `blob == nullptr` or `blob_len == 0`). `opt.verify = false` skips the `.tmp` read-back (see `saveAtomic`) |
 | `Error loadGame(Storage& st, const char* path, World& w, uint32_t& game_tick, void* blob, uint32_t blob_cap, uint32_t& blob_len)` | Loads a save into `w`, which must be the same world (seed and size in chunks) else `InvalidArg` and the world is untouched. After the call the caller must run `ensureLoaded` again. On ANY other error after the world was modified (`Corrupt`, `OutOfMemory`, consumer errors) the change log is cleared again, so the world is left as pure generator output, and `blob_len` is 0. On success `game_tick` is set and `blob_len` is the blob size (0 if the save has none) |
 
 ## core/include/pge/settings.h

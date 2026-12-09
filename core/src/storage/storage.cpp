@@ -226,7 +226,7 @@ Error Storage::loadSave(const char* path, SaveInfo& info, Consumer consume, void
   return e1 == Io ? e2 : e1;
 }
 
-Error Storage::saveAtomic(const char* path, const SaveInfo& info, Producer produce, void* ctx) {
+Error Storage::saveAtomic(const char* path, const SaveInfo& info, Producer produce, void* ctx, const SaveOptions& opt) {
   Error e = ready();
   if (e != Ok) return e;
   if (!path || !produce || strlen(path) > PGE_PATH_MAX - 5) return InvalidArg;
@@ -259,7 +259,7 @@ Error Storage::saveAtomic(const char* path, const SaveInfo& info, Producer produ
   if (e == Ok && (len2 != len || crc2 != crc)) e = Corrupt;  // producer was not deterministic
   const int cr = pge_hal_storage_close(f);
   if (e == Ok && cr != 0) e = (Error)cr;
-  if (e == Ok) {
+  if (e == Ok && opt.verify) {
     SaveInfo vi;
     bool c;
     e = loadOne(tmp, vi, nullptr, nullptr, c);  // full read-back

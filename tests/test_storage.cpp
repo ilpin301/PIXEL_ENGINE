@@ -858,7 +858,7 @@ static int classify(Storage& st, Variant& A, Variant& C) {
   return -1;
 }
 
-static int testCrash() {
+static int testCrash(bool verify) {
   StEnv se;
   CHECK(se.setup(33) == Ok);
   Storage& st = se.st;
@@ -889,7 +889,7 @@ static int testCrash() {
     for (int budget = 0; budget < 5000; budget++) {
       CHECK(build(s));
       pge_host_storage_set_budget(budget);
-      const Error e = saveGame(st, kMain, C.env.w, 200, C.blob.data(), 30);
+      const Error e = saveGame(st, kMain, C.env.w, 200, C.blob.data(), 30, SaveOptions{verify});
       pge_host_storage_set_budget(-1);
       CHECK(pge_host_storage_open_files() == 0);
       const int cls = classify(st, A, C);
@@ -908,13 +908,13 @@ static int testCrash() {
         break;
       }
       covered++;
-      CHECK(saveGame(st, kMain, C.env.w, 200, C.blob.data(), 30) == Ok);  // recovery on the crashed disk
+      CHECK(saveGame(st, kMain, C.env.w, 200, C.blob.data(), 30, SaveOptions{verify}) == Ok);  // recovery on the crashed disk
       CHECK(classify(st, A, C) == 1);
       CHECK(pge_host_storage_open_files() == 0);
     }
     CHECK(done);
     CHECK(last == 1);
-    std::printf("  crash points covered in state S%d: %d\n", s, covered);
+    std::printf("  crash points covered (%s) in state S%d: %d\n", verify ? "verify" : "noverify", s, covered);
   }
   return 0;
 }
@@ -994,6 +994,31 @@ static int testEdges() {
       CHECK(pge_host_storage_open_files() == 0);
     }
   }
+  {  // verify=false: write-pass checks, tmp cleanup, round trip and .bak still hold
+    const SaveOptions nv{false};
+    for (int mode = 1; mode <= 2; mode++) {
+      cleanAll();
+      PCtx bad;
+      bad.mode = mode;
+      bad.data = pattern(50, 4);
+      CHECK(st.saveAtomic(kMain, si, prod, &bad, nv) == Corrupt);
+      CHECK(!has(tmpOf(kMain)));
+    }
+    cleanAll();
+    PCtx ok;
+    ok.data = pattern(50, 4);
+    CHECK(st.saveAtomic(kMain, si, prod, &ok, nv) == Ok);
+    CHECK(!has(tmpOf(kMain)));
+    SaveInfo out;
+    CCtx cx;
+    CHECK(st.loadSave(kMain, out, cons, &cx) == Ok && cx.data == ok.data);
+    CHECK(out.game_tick == 5 && out.world_seed == 7 && out.w_chunks == 4 && out.h_chunks == 2);
+    CHECK(st.saveAtomic(kMain, si, prod, &ok, nv) == Ok);
+    CHECK(!has(tmpOf(kMain)) && has(bakOf(kMain)));
+    CCtx cb;
+    CHECK(st.loadSave(bakOf(kMain).c_str(), out, cons, &cb) == Ok && cb.data == ok.data);
+    cleanAll();
+  }
   {  // Storage not usable before mount / before a buffer exists
     Storage s;
     Bytes buf(16);
@@ -1059,7 +1084,8 @@ int main() {
       {"load failure clears log", testLoadFailClears},
       {"file corruption", testCorruptFile},
       {"bak fallback", testFallback},
-      {"crash exhaustive", testCrash},
+      {"crash exhaustive (verify)", [] { return testCrash(true); }},
+      {"crash exhaustive (noverify)", [] { return testCrash(false); }},
       {"edge cases", testEdges},
   };
   int failed = 0;

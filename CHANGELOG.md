@@ -6,6 +6,7 @@ All notable changes to Pixel Game Engine are listed here. The format follows [Ke
 
 ### Added
 - `Canvas::rowSpan(y, x, n)`: clipped pointer to a row span for direct row output (one clip per row instead of one per pixel() call). Host only.
+- `SaveOptions{bool verify = true}` as the last parameter of `Storage::saveAtomic` and `saveGame`: `verify = false` skips only the read-back of the `.tmp` file, the write-pass length/CRC check stays. Host only.
 - UTF-8 text: `Canvas::text` and `textWidth` decode UTF-8; an invalid byte draws one `?`. ASCII output is unchanged.
 - `kFont5x7` covers German `Ä Ö Ü ä ö ü ß`, Cyrillic `А..я`, `Ё`, `ё` (73 glyphs) through the new `FontRange` table. Host only.
 - `pge::FontRange` and the `Font::ranges` / `nranges` fields.
