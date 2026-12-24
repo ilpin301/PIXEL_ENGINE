@@ -9,7 +9,10 @@ typedef uint8_t BYTE;
 typedef unsigned int UINT;
 typedef char TCHAR;
 
-typedef struct { int h; } FIL;
+typedef struct {
+  struct { uint32_t sclust, objsize; } obj;   // start cluster (0 = empty file) and size
+  int h;
+} FIL;
 typedef struct { int mounted; } FATFS;
 
 typedef enum {
@@ -46,6 +49,9 @@ FRESULT f_write(FIL* fp, const void* buff, UINT btw, UINT* bw);
 FRESULT f_rename(const TCHAR* path_old, const TCHAR* path_new);
 FRESULT f_unlink(const TCHAR* path);
 FRESULT f_mount(FATFS* fs, const TCHAR* path, BYTE opt);
+
+// Test hook: makes second_name another directory entry on the cluster chain of path (which must exist).
+void fake_ff_link(const char* path, const char* second_name);
 
 #ifdef __cplusplus
 }

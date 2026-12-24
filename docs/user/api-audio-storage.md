@@ -174,6 +174,13 @@ FatFs backend for the storage HAL (includes `ff.h`). C linkage.
 |---|---|
 | `int pge_fatfs_storage_bind(FATFS* fs, const char* drive)` | Binds the storage backend to a caller-owned `FATFS` work area and logical drive ("" or "0:"). Call before `pge_hal_storage_mount()`. Returns 0, or -1 if `fs` is null |
 
+Shared cluster chains: a reset that loses the last sector write can leave two directory entries (`x`, `x.tmp`, `x.bak`)
+on one chain. Before truncating (`open` mode 1) or removing such a file the backend detaches only that entry, so the
+sibling keeps its data. The check uses one of the 4 file handles: `remove` returns Io when all are open.
+
+On the F429 USB disk (`platform/stm32f429i_disco/usb_msc.c`) `CTRL_SYNC` rewrites sector 1 with unchanged content to
+push the previous write to the medium (no SCSI SYNCHRONIZE CACHE), and one read or write fails after 10 s.
+
 ## drivers/storage_littlefs/pge_storage_littlefs.h
 
 LittleFS backend for the storage HAL (includes `lfs.h`). C linkage.

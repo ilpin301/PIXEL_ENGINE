@@ -4,6 +4,10 @@ All notable changes to Pixel Game Engine are listed here. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+- Save damage after a reset that lost the last sector write (F429 USB stick): a returned `.tmp` / `.bak` entry sharing the good save's cluster chain is now detached before the FatFs backend truncates or removes it (host tests on the FatFs fake).
+- F429 USB disk: `CTRL_SYNC` rewrites sector 1 unchanged to push the previous write to the medium, and a stuck read/write now fails after 10 s for the whole transfer instead of 10 s per sector. A failed read/write (timeout, or a SCSI error the ST library reports as success) now returns an error and stops the USB host, so the next mount re-enumerates the stick. Compile-only.
+
 ### Added
 - `Canvas::rowSpan(y, x, n)`: clipped pointer to a row span for direct row output (one clip per row instead of one per pixel() call). Host only.
 - `SaveOptions{bool verify = true}` as the last parameter of `Storage::saveAtomic` and `saveGame`: `verify = false` skips only the read-back of the `.tmp` file, the write-pass length/CRC check stays. Host only.

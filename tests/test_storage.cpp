@@ -15,6 +15,9 @@
 #include "pge/save.h"
 #include "pge/storage.h"
 #include "pge/world.h"
+#ifdef FAKE_BIND_FATFS
+#include "ff.h"
+#endif
 
 #define CHECK(c)                                                          \
   do {                                                                    \
@@ -1071,6 +1074,25 @@ static int testEdges() {
   return 0;
 }
 
+#ifdef FAKE_BIND_FATFS
+// A .tmp entry that came back after a reset shares the chain of the good save: the next save must not free it.
+static int testGhostTmp() {
+  StEnv se;
+  CHECK(se.setup(7) == Ok);
+  const Bytes p1 = pattern(300, 1), p2 = pattern(200, 2);
+  CHECK(saveRaw(se.st, kMain, p1) == Ok);
+  fake_ff_link(kMain, tmpOf(kMain).c_str());
+  CHECK(saveRaw(se.st, kMain, p2) == Ok);
+  SaveInfo info;
+  CCtx cx;
+  CHECK(se.st.loadSave(kMain, info, cons, &cx) == Ok && cx.data == p2);
+  Bytes bak;
+  CHECK(readBytes(bakOf(kMain), bak) && bak.size() == 32 + p1.size());
+  CHECK(Bytes(bak.begin() + 32, bak.end()) == p1);
+  return 0;
+}
+#endif
+
 int main() {
   g_long = std::string("pge_ts_") + std::string(PGE_PATH_MAX - 5 - 7, 'x');
   g_props[1].flags = kTileSolid;
@@ -1087,6 +1109,9 @@ int main() {
       {"crash exhaustive (verify)", [] { return testCrash(true); }},
       {"crash exhaustive (noverify)", [] { return testCrash(false); }},
       {"edge cases", testEdges},
+#ifdef FAKE_BIND_FATFS
+      {"ghost tmp sharing the save", testGhostTmp},
+#endif
   };
   int failed = 0;
   cleanAll();

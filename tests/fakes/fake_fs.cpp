@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #include "host_storage.h"
@@ -24,10 +25,18 @@ struct Ent {
   std::string name;
   size_t pos;
   bool writable;
+  bool modified;
 };
 enum { kEnts = 16 };
 
-std::map<std::string, Bytes> g_files;
+// One cluster chain; two names can point at it (FatFs test hook).
+struct File {
+  uint32_t clust;
+  Bytes data;
+};
+
+std::map<std::string, std::shared_ptr<File>> g_files;
+uint32_t g_next_clust = 2;
 Ent g_ents[kEnts];
 int64_t g_budget = -1;
 bool g_fat_mounted;
@@ -40,6 +49,26 @@ uint32_t consume(uint32_t n) {
   return ok;
 }
 
+std::shared_ptr<File>& fileOf(const std::string& name) {
+  std::shared_ptr<File>& f = g_files[name];
+  if (!f) f = std::make_shared<File>(File{g_next_clust++, Bytes()});
+  return f;
+}
+
+// Like FAT: unlink and truncate free the chain, so every name on it loses the data.
+bool unlinkName(const std::string& name) {
+  auto it = g_files.find(name);
+  if (it == g_files.end()) return false;
+  it->second->data.clear();
+  g_files.erase(it);
+  return true;
+}
+
+void truncateName(const std::string& name) {
+  unlinkName(name);
+  fileOf(name);
+}
+
 // Returns the new handle (index + 1) or 0 when the table is full.
 int openEnt(const char* path, bool writable) {
   for (int i = 0; i < kEnts; i++) {
@@ -48,6 +77,7 @@ int openEnt(const char* path, bool writable) {
     g_ents[i].name = path;
     g_ents[i].pos = 0;
     g_ents[i].writable = writable;
+    g_ents[i].modified = false;
     return i + 1;
   }
   return 0;
@@ -59,7 +89,7 @@ Ent* entOf(int h) { return (h >= 1 && h <= kEnts && g_ents[h - 1].used) ? &g_ent
 bool doRead(int h, void* buf, uint32_t n, uint32_t* got) {
   Ent* e = entOf(h);
   if (!e || e->writable) return false;
-  const Bytes& d = g_files[e->name];
+  const Bytes& d = fileOf(e->name)->data;
   size_t avail = e->pos < d.size() ? d.size() - e->pos : 0;
   *got = n < avail ? n : (uint32_t)avail;
   if (*got) memcpy(buf, d.data() + e->pos, *got);
@@ -72,7 +102,7 @@ bool doWrite(int h, const void* buf, uint32_t n, uint32_t* allowed) {
   Ent* e = entOf(h);
   if (!e || !e->writable) return false;
   *allowed = consume(n);
-  Bytes& d = g_files[e->name];
+  Bytes& d = fileOf(e->name)->data;
   if (e->pos + *allowed > d.size()) d.resize(e->pos + *allowed);
   if (*allowed) memcpy(d.data() + e->pos, buf, *allowed);
   e->pos += *allowed;
@@ -104,14 +134,15 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
   if (!fp || !path) return FR_INVALID_OBJECT;
   if (!g_fat_mounted) return FR_NOT_ENABLED;
   bool w = (mode & FA_WRITE) != 0;
-  if (w) {
-    if (consume(1) < 1) return FR_DISK_ERR;
-  } else if (!g_files.count(path)) {
-    return FR_NO_FILE;
-  }
+  bool create = (mode & FA_CREATE_ALWAYS) != 0;
+  if (w && consume(1) < 1) return FR_DISK_ERR;
+  if (!create && !g_files.count(path)) return FR_NO_FILE;
   int h = openEnt(path, w);
   if (!h) return FR_TOO_MANY_OPEN_FILES;
-  if (w) g_files[path].clear();
+  if (create) truncateName(path);
+  const File& f = *fileOf(path);
+  fp->obj.sclust = f.data.empty() ? 0 : f.clust;
+  fp->obj.objsize = (uint32_t)f.data.size();
   fp->h = h;
   return FR_OK;
 }
@@ -119,6 +150,11 @@ FRESULT f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 FRESULT f_close(FIL* fp) {
   Ent* e = fp ? entOf(fp->h) : nullptr;
   if (!e) return FR_INVALID_OBJECT;
+  // The caller cleared the start cluster and marked the file modified: only this entry lets go of the chain.
+  if (e->writable && e->modified && !fp->obj.sclust && !fileOf(e->name)->data.empty()) {
+    g_files.erase(e->name);
+    fileOf(e->name);
+  }
   e->used = false;
   fp->h = 0;
   return FR_OK;
@@ -137,23 +173,32 @@ FRESULT f_write(FIL* fp, const void* buff, UINT btw, UINT* bw) {
   uint32_t put = 0;
   if (!fp || !doWrite(fp->h, buff, btw, &put)) return FR_INVALID_OBJECT;
   *bw = put;
+  Ent* e = entOf(fp->h);
+  e->modified = true;
+  if (btw) {
+    const File& f = *fileOf(e->name);
+    fp->obj.sclust = f.data.empty() ? 0 : f.clust;
+    fp->obj.objsize = (uint32_t)f.data.size();
+  }
   return put < btw ? FR_DISK_ERR : FR_OK;
 }
 
 FRESULT f_rename(const TCHAR* from, const TCHAR* to) {
   if (consume(1) < 1) return FR_DISK_ERR;
-  std::map<std::string, Bytes>::iterator it = g_files.find(from);
+  auto it = g_files.find(from);
   if (it == g_files.end()) return FR_NO_FILE;
   if (g_files.count(to)) return FR_EXIST;
-  g_files[to].swap(it->second);
+  g_files[to] = it->second;
   g_files.erase(from);
   return FR_OK;
 }
 
 FRESULT f_unlink(const TCHAR* path) {
   if (consume(1) < 1) return FR_DISK_ERR;
-  return g_files.erase(path) ? FR_OK : FR_NO_FILE;
+  return unlinkName(path) ? FR_OK : FR_NO_FILE;
 }
+
+void fake_ff_link(const char* path, const char* second_name) { g_files[second_name] = fileOf(path); }
 
 // ---- LittleFS ----
 
@@ -174,7 +219,7 @@ int lfs_file_opencfg(lfs_t* lfs, lfs_file_t* file, const char* path, int flags, 
   }
   int h = openEnt(path, w);
   if (!h) return LFS_ERR_INVAL;
-  if (w) g_files[path].clear();
+  if (w) truncateName(path);
   file->h = h;
   return 0;
 }
@@ -201,25 +246,25 @@ int lfs_file_close(lfs_t*, lfs_file_t* file) {
 
 int lfs_rename(lfs_t*, const char* from, const char* to) {
   if (consume(1) < 1) return LFS_ERR_IO;
-  std::map<std::string, Bytes>::iterator it = g_files.find(from);
+  auto it = g_files.find(from);
   if (it == g_files.end()) return LFS_ERR_NOENT;
   if (std::string(from) == to) return 0;
-  g_files[to].swap(it->second);  // replaces an existing target, like real lfs_rename
+  g_files[to] = it->second;  // replaces an existing target, like real lfs_rename
   g_files.erase(from);
   return 0;
 }
 
 int lfs_remove(lfs_t*, const char* path) {
   if (consume(1) < 1) return LFS_ERR_IO;
-  return g_files.erase(path) ? 0 : LFS_ERR_NOENT;
+  return unlinkName(path) ? 0 : LFS_ERR_NOENT;
 }
 
 int lfs_stat(lfs_t*, const char* path, struct lfs_info* info) {
-  std::map<std::string, Bytes>::iterator it = g_files.find(path);
+  auto it = g_files.find(path);
   if (it == g_files.end()) return LFS_ERR_NOENT;
   if (info) {
     memset(info, 0, sizeof(*info));
-    info->size = (lfs_size_t)it->second.size();
+    info->size = (lfs_size_t)it->second->data.size();
   }
   return 0;
 }

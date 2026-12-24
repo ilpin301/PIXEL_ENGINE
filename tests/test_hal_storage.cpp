@@ -5,6 +5,9 @@
 #include <cstring>
 #include "host_storage.h"
 #include "pge/hal/storage.h"
+#ifdef FAKE_BIND_FATFS
+#include "ff.h"
+#endif
 
 #define CHECK(c)                                                          \
   do {                                                                    \
@@ -197,6 +200,36 @@ static int caseBudget() {
   return 0;
 }
 
+#ifdef FAKE_BIND_FATFS
+// A lost sector write leaves a second directory entry on the same cluster chain: truncate / remove must not free it.
+static int caseSharedChain() {
+  const char* tmp = "pge_hal_a.bin.tmp";
+  const char* bak = "pge_hal_a.bin.bak";
+  CHECK(put(kA, 0x31, 40) == 0);
+  fake_ff_link(kA, tmp);
+  CHECK(put(tmp, 0x32, 20) == 0);
+  CHECK(is(kA, 0x31, 40));
+  CHECK(is(tmp, 0x32, 20));
+  CHECK(pge_hal_storage_remove(tmp) == 0);
+  fake_ff_link(kA, bak);
+  CHECK(pge_hal_storage_remove(bak) == 0);
+  CHECK(is(kA, 0x31, 40));
+  fake_ff_link(kA, bak);  // the other direction: the entry without suffix is truncated
+  CHECK(put(kA, 0x33, 10) == 0);
+  CHECK(is(bak, 0x31, 40));
+  CHECK(is(kA, 0x33, 10));
+
+  pge_file h[4];  // remove needs a free slot for the check
+  for (int i = 0; i < 4; ++i) CHECK(pge_hal_storage_open(kA, 0, &h[i]) == 0);
+  CHECK(pge_hal_storage_remove(bak) == -4);
+  for (int i = 0; i < 4; ++i) CHECK(pge_hal_storage_close(h[i]) == 0);
+  CHECK(pge_hal_storage_remove(bak) == 0);
+  CHECK(pge_hal_storage_remove(kA) == 0);
+  CHECK(pge_host_storage_open_files() == 0);
+  return 0;
+}
+#endif
+
 int main() {
   CHECK(pge_hal_storage_mount() == 0);
   pge_host_storage_set_budget(-1);
@@ -211,6 +244,9 @@ int main() {
   if (!rc) rc = caseHandles();
   if (!rc) rc = caseNullBuf();
   if (!rc) rc = caseBudget();
+#ifdef FAKE_BIND_FATFS
+  if (!rc) rc = caseSharedChain();
+#endif
   pge_host_storage_set_budget(-1);
   cleanup();
   if (!rc) std::printf("hal_storage: all passed\n");

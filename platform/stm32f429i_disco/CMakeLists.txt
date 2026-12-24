@@ -48,6 +48,7 @@ add_library(pge_f429_usb STATIC
 set_source_files_properties(usb_msc.c ${PROJECT_SOURCE_DIR}/drivers/storage_fatfs/storage_fatfs.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_include_directories(pge_f429_usb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${USBH}/Core/Inc ${USBH}/Class/MSC/Inc ${FATFS_SRC}
                            ${PROJECT_SOURCE_DIR}/drivers/storage_fatfs)
+target_include_directories(pge_f429_usb PRIVATE ${PROJECT_SOURCE_DIR}/core/include)   # storage_fatfs.cpp: pge/config.h
 target_link_libraries(pge_f429_usb PUBLIC pge_f429_hal)
 
 # pge_f429_firmware() lives in cmake/pge_f429_firmware.cmake; a game project can call it too

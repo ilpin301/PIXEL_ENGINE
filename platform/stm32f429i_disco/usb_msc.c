@@ -12,6 +12,9 @@ static HCD_HandleTypeDef s_hcd;
 static USBH_HandleTypeDef s_host;
 static int s_started;
 static MSC_HandleTypeDef s_msc_mem;
+static volatile uint32_t s_xfer_limit_ms = 10000;   /* whole disk transfer; volatile: a test pokes it over SWD */
+static volatile uint32_t s_xfer_start;
+static volatile int s_xfer_active;
 
 void* pge_usbh_malloc(size_t n) { return n <= sizeof s_msc_mem ? &s_msc_mem : NULL; }   /* single class; reused after a re-enumeration */
 
@@ -40,9 +43,23 @@ void HAL_HCD_MspInit(HCD_HandleTypeDef* h) {
   HAL_NVIC_SetPriority(OTG_HS_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(OTG_HS_IRQn);
 }
-void HAL_HCD_MspDeInit(HCD_HandleTypeDef* h) { (void)h; __HAL_RCC_USB_OTG_HS_CLK_DISABLE(); }
+void HAL_HCD_MspDeInit(HCD_HandleTypeDef* h) {
+  (void)h;
+  HAL_NVIC_DisableIRQ(OTG_HS_IRQn);
+  __HAL_RCC_USB_OTG_HS_FORCE_RESET();   /* registers as after boot for the next MspInit */
+  __HAL_RCC_USB_OTG_HS_RELEASE_RESET();
+  __HAL_RCC_USB_OTG_HS_CLK_DISABLE();
+}
 
-void HAL_HCD_SOF_Callback(HCD_HandleTypeDef* h) { USBH_LL_IncTimer(h->pData); }
+/* The ST library waits 10 s PER SECTOR on a stuck transfer and only watches its Timer: jumping it far ahead bounds the
+ * whole transfer (USBH_FAIL) without editing the library. */
+void HAL_HCD_SOF_Callback(HCD_HandleTypeDef* h) {
+  USBH_LL_IncTimer(h->pData);
+  if (s_xfer_active && HAL_GetTick() - s_xfer_start > s_xfer_limit_ms) {
+    s_host.Timer += 0x40000000u;
+    s_xfer_active = 0;
+  }
+}
 void HAL_HCD_Connect_Callback(HCD_HandleTypeDef* h) { USBH_LL_Connect(h->pData); }
 void HAL_HCD_Disconnect_Callback(HCD_HandleTypeDef* h) { USBH_LL_Disconnect(h->pData); }
 void HAL_HCD_PortEnabled_Callback(HCD_HandleTypeDef* h) { USBH_LL_PortEnabled(h->pData); }
@@ -159,18 +176,41 @@ static int wait_ready(void) {
 DSTATUS disk_status(BYTE pdrv) { return (pdrv == 0 && unit_ready()) ? 0 : STA_NOINIT; }
 DSTATUS disk_initialize(BYTE pdrv) { return (pdrv == 0 && wait_ready() == 0) ? 0 : STA_NOINIT; }
 
+static void xfer_begin(void) {
+  s_xfer_start = HAL_GetTick();
+  s_xfer_active = 1;
+}
+/* The one exit of every transfer. The library can report OK for a failed SCSI command, and on a timeout it leaves the
+ * channels running (a late packet would land in the caller's buffer) and the unit busy for good. So on any failure the
+ * host is torn down before returning, and the next disk_initialize enumerates the stick from scratch. */
+static DRESULT xfer_end(USBH_StatusTypeDef r, DWORD sector) {
+  s_xfer_active = 0;
+  if (r == USBH_OK && unit_ready() && s_msc_mem.unit[0].state == MSC_IDLE) return RES_OK;
+  USBH_DeInit(&s_host);      /* halts all channels */
+  USBH_LL_DeInit(&s_host);   /* HCD back to reset: USBH_Init runs MspInit (VBUS cycle) again */
+  s_started = 0;
+  pge_dbg_printf("usb: xfer failed sector=%lu r=%d, host stopped\n", (unsigned long)sector, (int)r);
+  return RES_ERROR;
+}
 DRESULT disk_read(BYTE pdrv, BYTE* buff, DWORD sector, UINT count) {
   if (pdrv || !unit_ready()) return RES_NOTRDY;
-  return USBH_MSC_Read(&s_host, 0, sector, buff, count) == USBH_OK ? RES_OK : RES_ERROR;
+  xfer_begin();
+  return xfer_end(USBH_MSC_Read(&s_host, 0, sector, buff, count), sector);
 }
 DRESULT disk_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT count) {
   if (pdrv || !unit_ready()) return RES_NOTRDY;
-  return USBH_MSC_Write(&s_host, 0, sector, (BYTE*)buff, count) == USBH_OK ? RES_OK : RES_ERROR;
+  xfer_begin();
+  return xfer_end(USBH_MSC_Write(&s_host, 0, sector, (BYTE*)buff, count), sector);
 }
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
   (void)buff;
   if (pdrv) return RES_PARERR;
   /* no SCSI SYNCHRONIZE CACHE: on the user's stick it never succeeded (FAIL or a 2000 ms BUSY timeout per sync, 2-4 s per save, measured 2026-11-24) and saves survived power cycles without it */
-  if (cmd == CTRL_SYNC) return RES_OK;   /* _MAX_SS == _MIN_SS and no mkfs: FatFs only asks for CTRL_SYNC */
-  return RES_PARERR;
+  if (cmd != CTRL_SYNC) return RES_PARERR;   /* _MAX_SS == _MIN_SS and no mkfs: FatFs only asks for CTRL_SYNC */
+  /* On the user's stick the last sector write before a reset or power loss never reaches the medium. Write one more,
+   * with unchanged content (sector 1 read back), to push the real one out: losing this one changes nothing. */
+  static uint8_t sector1[512] __attribute__((aligned(4)));
+  if (!unit_ready() || disk_read(pdrv, sector1, 1, 1) != RES_OK || disk_write(pdrv, sector1, 1, 1) != RES_OK)
+    return RES_ERROR;
+  return RES_OK;
 }
