@@ -3,7 +3,7 @@
 // orientation tests (orient 0..3): turnRect and Camera units, the reference model and the golden scene under every
 // orient, the gravity-to-orient anchor, sprite == tile, and the eight orientations of a sprite.
 // Canvas::tilemapRotated is checked against tilemap at quarter turns, a double-precision model at other angles, bands,
-// edges and drops.
+// edges and drops; row spans and the plain-order fast path against the same draw without them.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -849,10 +849,134 @@ static int testRotatedEdges() {
   return 0;
 }
 
+// Sparse transparent layer, SPW x SPH tiles of 8 x 8 in plain order (0, 1, 2, ...): every tile has empty rows and
+// columns, tile SP_EMPTY is all empty. "mix" holds the same picture with the tiles stored shuffled (the mapped path).
+enum { SPW = 4, SPH = 3, SPN = SPW * SPH, SP_EMPTY = 5, SPPW = SPW * 8, SPPH = SPH * 8 };
+static uint8_t g_spx[SPN * 64], g_mixpx[SPN * 64], g_smap[SPN], g_mixmap[SPN];
+
+static int testRotatedRowSpans() {
+  for (int t = 0; t < SPN; t++) {
+    const int mixed = (t * 5 + 3) % SPN;  // a permutation
+    g_smap[t] = (uint8_t)t;
+    g_mixmap[t] = (uint8_t)mixed;
+    for (int y = 0; y < 8; y++)
+      for (int x = 0; x < 8; x++) {
+        const bool set = t != SP_EMPTY && x >= t % 3 + 1 && x <= 6 - t % 2 && y >= 2 && y <= 5 + t % 2 &&
+                         (x + y + t) % 3 != 0;
+        g_spx[t * 64 + y * 8 + x] = g_mixpx[mixed * 64 + y * 8 + x] = (uint8_t)(set ? 1 + (t * 16 + y * 8 + x) % 255 : 0);
+      }
+  }
+  for (int i = 0; i < 256; i++) g_rpal[i] = (Color)(0x300 + i);
+  static const Tileset ts{g_spx, g_rpal, 8, 8, true}, mixTs{g_mixpx, g_rpal, 8, 8, true};
+  static const Tileset opq{g_spx, g_rpal, 8, 8, false}, mixOpq{g_mixpx, g_rpal, 8, 8, false};
+  static uint16_t spans[2 * SPPH], mixSpans[2 * SPPH];
+  const TileLayer plain{g_smap, SPW, SPH, &ts}, mix{g_mixmap, SPW, SPH, &mixTs};
+  tileRowSpans(plain, spans);
+  tileRowSpans(mix, mixSpans);
+  int empty = 0;
+  for (int y = 0; y < SPPH; y++) {
+    int first = 0xFFFF, past = 0;
+    for (int x = 0; x < SPPW; x++)
+      if (g_spx[(y / 8 * SPW + x / 8) * 64 + y % 8 * 8 + x % 8]) {
+        first = std::min(first, x);
+        past = x + 1;
+      }
+    CHECK(spans[2 * y] == first && spans[2 * y + 1] == past);
+    CHECK(mixSpans[2 * y] == first && mixSpans[2 * y + 1] == past);
+    empty += past == 0;
+  }
+  CHECK(empty > 0 && empty < SPPH);
+
+  const TileLayer layers[] = {plain,
+                              TileLayer{g_smap, SPW, SPH, &ts, spans},
+                              mix,
+                              TileLayer{g_mixmap, SPW, SPH, &mixTs, mixSpans}};
+  static const int cs[][2] = {{16384, 0},      {0, 16384},     {-16384, 0},    {0, -16384},     {16382, 286},
+                              {16382, -286},   {-16382, 286},  {286, 16382},   {-286, -16382},  {11585, 11585},
+                              {-11585, 11585}, {11585, -11585}, {-11585, -11585}, {9830, 13107}, {-13107, -9830}};
+  static const int pos[][4] = {{16, 12, 16, 12}, {0, 0, 20, 3},  {32, 24, 2, 20},
+                               {16, 12, -6, 9},  {16, 12, 36, -5}, {5, 20, 30, 30}};
+  static Color want[MAXPX], got[MAXPX];
+  int hit = 0;
+  for (const auto& a : cs)
+    for (const auto& p : pos) {
+      RotArgs r{layers[0], p[0], p[1], p[2], p[3], a[0], a[1]};
+      CHECK(renderTo(want, RSW, RSH, RSH, rotJob, &r) == 0);
+      for (int i = 0; i < RSW * RSH; i++) hit += want[i] != kClear;
+      for (const TileLayer& l : layers)
+        for (int band : {(int)RSH, 1, 7}) {
+          r.l = l;
+          CHECK(renderTo(got, RSW, RSH, band, rotJob, &r) == 0);
+          char tag[96];
+          std::snprintf(tag, sizeof tag, "spans (%d,%d) A=(%d,%d) S=(%d,%d) band=%d layer=%d", a[0], a[1], p[0], p[1],
+                        p[2], p[3], band, (int)(&l - layers));
+          CHECK(samePic(tag, want, got, RSW, RSH));
+        }
+      // opaque: plain order against the mapped path
+      static Color wantOpq[MAXPX];
+      r.l = TileLayer{g_smap, SPW, SPH, &opq};
+      CHECK(renderTo(wantOpq, RSW, RSH, RSH, rotJob, &r) == 0);
+      r.l = TileLayer{g_mixmap, SPW, SPH, &mixOpq};
+      CHECK(renderTo(got, RSW, RSH, 7, rotJob, &r) == 0);
+      CHECK(samePic("opaque plain vs mapped", wantOpq, got, RSW, RSH));
+    }
+  CHECK(hit > 1000);
+  return 0;
+}
+
+// A layer just under the 32767 px limit, long in x (2047 x 1 tiles) or in y (1 x 2047), one sparse tile at each end:
+// the row span clip works on values near 2^31 there and must not change the picture.
+static int testRotatedRowSpansFar() {
+  enum { N = 2047, LEN = N * 16 };
+  static uint8_t px[3 * 256], map[N];  // tile 0 empty, 1 first cell (upper rows), 2 last cell (lower rows)
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 16; x++)
+      if ((x + y) % 5 == 0) {
+        if (y < 8) px[256 + y * 16 + x] = (uint8_t)(1 + y * 16 + x);
+        if (y >= 8 || y == 0) px[512 + y * 16 + x] = (uint8_t)(1 + y * 15 + x);  // row 0: spans from end to end
+      }
+  map[0] = 1;
+  map[N - 1] = 2;
+  for (int i = 0; i < 256; i++) g_rpal[i] = (Color)(0x300 + i);
+  static const Tileset ts{px, g_rpal, 16, 16, true};
+  static uint16_t spans[2][2 * LEN];  // [tall]
+  static const int cs[][2] = {{16384, 0},    {0, 16384},    {-16384, 0},  {0, -16384},  {16382, 286},
+                              {16382, -286}, {-16382, 286}, {286, 16382}, {-286, -16382}};
+  static Color want[MAXPX], got[MAXPX];
+  for (int tall = 0; tall < 2; tall++) {
+    const TileLayer plain{map, (uint16_t)(tall ? 1 : N), (uint16_t)(tall ? N : 1), &ts};
+    tileRowSpans(plain, spans[tall]);
+    for (int k = 0; k < (tall ? 4 : (int)(sizeof cs / sizeof cs[0])); k++)  // tall: quarter turns only
+      for (int anchor : {3, LEN - 3})
+        for (int target : {0, (int)LEN}) {  // the layer end shown at the screen centre
+          const int c = cs[k][0], s = cs[k][1], d = target - anchor;
+          const int dx = tall ? 0 : d, dy = tall ? d : 0;
+          RotArgs r{plain,
+                    tall ? 8 : anchor,
+                    tall ? anchor : 8,
+                    RSW / 2 - (int)(((int64_t)dx * c - (int64_t)dy * s) / 16384),
+                    RSH / 2 - (int)(((int64_t)dx * s + (int64_t)dy * c) / 16384),
+                    c,
+                    s};
+          CHECK(renderTo(want, RSW, RSH, RSH, rotJob, &r) == 0);
+          int drawn = 0;
+          for (int i = 0; i < RSW * RSH; i++) drawn += want[i] != kClear;
+          CHECK(drawn > 0);
+          r.l.row_span = spans[tall];
+          CHECK(renderTo(got, RSW, RSH, 7, rotJob, &r) == 0);
+          char tag[96];
+          std::snprintf(tag, sizeof tag, "far spans tall=%d (%d,%d) anchor=%d target=%d", tall, c, s, anchor, target);
+          CHECK(samePic(tag, want, got, RSW, RSH));
+        }
+  }
+  return 0;
+}
+
 int main() {
   if (testUnits() || testOrientUnits() || testGolden() || testBandsAndReference() || testTurnedGolden() ||
       testGravityAnchor() || testSpriteEqualsTile() || testEightOrientations() || testRotatedCardinal() ||
-      testRotatedReference() || testRotatedBands() || testRotatedEdges())
+      testRotatedReference() || testRotatedBands() || testRotatedEdges() ||
+      testRotatedRowSpans() || testRotatedRowSpansFar())
     return 1;
   std::printf("camera OK\n");
   return 0;

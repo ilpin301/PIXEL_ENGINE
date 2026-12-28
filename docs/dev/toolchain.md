@@ -68,7 +68,7 @@ cmake --build build-f429 --target flash_f429   # openocd + ST-LINK (needs the bo
 Clock 180 MHz (HSE 8 MHz, PLL 8/360/2, overdrive). Orientation: default `PGE_F429_ROT=0` (upright, confirmed on the board); `-DPGE_F429_ROT=1` selects the 180-degree-rotated variant. There is no UART: read the debug ring buffer `pge_dbg_log` (`PGE_DBG_LOG_BYTES`, default 8192 B, size shown by `arm-none-eabi-nm -S`; the header `PGELOG1` appears with the first logged text; write offset in the uint32 `pge_dbg_pos`) through OpenOCD memory reads; `pge_dbg_now_us` is updated every frame.
 
 Firmware targets (all in `build-f429/platform/stm32f429i_disco/`): `pge_f429_scene` (+ `flash_f429`), `pge_f429_b1` (+ `flash_f429_b1`; B1 in 4 display variants plus micro benchmarks, ends with `# B1 DONE`, LED4 on; LED3 + `FAILED rc=` on error), `pge_f429_input` (+ `flash_f429_input`; input HAL test screen, buttons PA0/PC11/PC12/PD2/PD5, KY-023 stick on PC3/PA5).
-`-DPGE_F429_BACKBUF=1` makes `pge_f429_scene` use the vsync back buffer (FB1 at 0xD0040000); default 0. The B1 firmware picks its options per variant at run time.
+`-DPGE_F429_BACKBUF=1` makes `pge_f429_scene` use the vsync back buffers (FB0..FB2 from 0xD0000000, 0x26000 apart); default 0. The B1 firmware picks its options per variant at run time.
 
 Read the log without a serial port (symbol addresses move with every build, so look them up first; the B1 elf used here keeps a 32768 B ring; other firmwares: dump 8192):
 ```bash

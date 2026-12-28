@@ -30,7 +30,7 @@ Error values named in the headers: `-1` InvalidArg, `-3` NotSupported, `-4` Io (
 |---|---|---|
 | `PGE_DISP_ASYNC` | `0x01` | flush may return before the transfer ends |
 | `PGE_DISP_TRANSPOSED` | `0x02` | platform rotates internally (panel is portrait) |
-| `PGE_DISP_VSYNC` | `0x04` | two scan-out buffers: `frame_end` swaps and blocks until latched |
+| `PGE_DISP_VSYNC` | `0x04` | `frame_end` queues the swap at vblank and blocks only while the previous one is still pending; `flush` never writes the buffer being scanned out |
 
 ```c
 typedef struct { uint16_t panel_w, panel_h; uint32_t flags; } pge_display_info;
@@ -52,7 +52,7 @@ Contract notes from the spec (2.2):
 - The caller owns the pixel buffer until `wait()` returns (sync platform: until `flush` returns). Buffer content is undefined afterwards.
 - The rect must lie inside display coordinates, else InvalidArg.
 - `wait` is a no-op on sync platforms.
-- With `PGE_DISP_VSYNC`, frame N+1 never draws into the buffer still being scanned out.
+- With `PGE_DISP_VSYNC`, `flush` never writes the buffer being scanned out.
 - None of the display calls is ISR-safe.
 
 ## 3 Input (`input.h`)
@@ -232,5 +232,5 @@ void pge_f429_bench_fill(int use_dma2d, uint16_t color);
 
 - `pge_f429_set_opts`: call before `pge_hal_display_init`; may also be changed between inits.
   - `dma2d`: portrait (240x320) flush through DMA2D M2M, ignored in landscape.
-  - `backbuf`: second framebuffer + vsync swap.
+  - `backbuf`: three framebuffers + vsync swap.
 - `pge_f429_bench_fill`: fill the whole 240x320 write framebuffer (micro benchmark). `use_dma2d` selects the DMA2D path, `color` is the fill value.

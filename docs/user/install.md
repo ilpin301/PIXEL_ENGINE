@@ -158,7 +158,7 @@ Each target has a matching `flash_<name>` target (except where noted). Targets a
 |---|---|---|
 | `PGE_CUBE_DIR` | `F:/____IL_CPP/STM32F429I-DISCO/STM32CubeF4` | STM32CubeF4 checkout (not vendored) |
 | `PGE_F429_ROT` | `0` | Landscape rotation. `0` = upright (confirmed on the board). `1` = 180-degree rotated |
-| `PGE_F429_BACKBUF` | `0` | `1` makes `pge_f429_scene` use the vsync back buffer (FB1 at `0xD0040000`) |
+| `PGE_F429_BACKBUF` | `0` | `1` makes `pge_f429_scene` use the vsync back buffers (FB0..FB2 from `0xD0000000`, `0x26000` apart) |
 
 Example: `cmake -S . -B build-f429 ... -DPGE_F429_ROT=1`.
 

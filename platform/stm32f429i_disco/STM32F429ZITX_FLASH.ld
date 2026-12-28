@@ -48,7 +48,7 @@ MEMORY
   CCMRAM    (xrw)    : ORIGIN = 0x10000000,   LENGTH = 64K
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 192K
   ROM    (rx)    : ORIGIN = 0x08000000,   LENGTH = 2048K
-  SDRAM  (rw)    : ORIGIN = 0xD0400000,   LENGTH = 4M   /* upper half of the 8 MB SDRAM; the lower half holds fixed buffers: FB0 0xD0000000, FB1 0xD0040000, self-test 0xD0100000 (256 KB), b1 band 0xD0200000 */
+  SDRAM  (rw)    : ORIGIN = 0xD0400000,   LENGTH = 4M   /* upper half of the 8 MB SDRAM; the lower half holds fixed buffers: FB0 0xD0000000, FB1 0xD0026000, FB2 0xD004C000, self-test 0xD0100000 (256 KB), b1 band 0xD0200000 */
 }
 
 /* Sections */

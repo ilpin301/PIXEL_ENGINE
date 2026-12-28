@@ -1,0 +1,88 @@
+OREBELT bench raw results
+Session: S9.9
+Date: 2026-12-28
+Board: STM32F429I-DISCO
+Firmware: OREBELT 29d1444 bench firmware orebelt_bench
+before = engine 14547dc
+mid    = S9.9 engine with unchanged game
+after  = S9.9 engine + a scratch-only trial of row_span in the game's drawScenery
+Note: "after" stops at scene 7. Nothing calls ship::reset() in the bench, so scene 8 (ship map) bus-faults with the .sdram layout of the row_span tables (see STATUS.md, "S9.9: OREBELT-side changes needed").
+
+== before ==
+
+Bench run 2026-12-28 15:46, unpackArt() at boot 111971 us. us per frame; total draw = the eight onRender stages + flush (no vsync wait); render: all of onRender; ship map, tools icons and xu inventory: the stage columns are 0 and total draw us is the flush only, so compare render; load, slow: share of PC samples in the terrain block load and slow path of src/curved.cpp (inline frames only), us = share x frame_us.
+
+| scene | mode | fps | frame_us | terrain | trees | sky | sprites | render | hud | flush | vsync | total draw us | load % | load us | slow % | slow us |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 surface | standing | 13 | 76552 | 39237 | 11082 | 1816 | 92 | 53140 | 874 | 4105 | 11774 | 57223 | 7.8 | 6009 | 2.7 | 2067 |
+| 1 surface | walking | 13 | 76557 | 40020 | 13397 | 1817 | 93 | 56239 | 874 | 4119 | 8581 | 60337 | 8.1 | 6201 | 3.0 | 2335 |
+| 2 underground | standing | 16 | 61215 | 46998 | 4 | 4 | 92 | 48012 | 876 | 4120 | 2879 | 52111 | 11.9 | 7269 | 4.4 | 2678 |
+| 2 underground | walking | 16 | 61259 | 47267 | 4 | 5 | 93 | 48281 | 874 | 4119 | 2550 | 52379 | 11.6 | 7106 | 3.6 | 2205 |
+| 3 jungle | standing | 13 | 76564 | 40230 | 8280 | 1143 | 307 | 50725 | 727 | 4114 | 13598 | 54818 | 7.9 | 6029 | 2.5 | 1952 |
+| 3 jungle | walking | 13 | 74282 | 40369 | 9062 | 1143 | 307 | 51645 | 726 | 4112 | 10540 | 55736 | 8.1 | 5980 | 2.7 | 2006 |
+| 4 volcano | standing | 13 | 76553 | 48995 | 8 | 1967 | 92 | 51975 | 875 | 4113 | 13468 | 56067 | 9.0 | 6871 | 12.2 | 9359 |
+| 4 volcano | walking | 15 | 65617 | 45349 | 8 | 1967 | 93 | 48329 | 874 | 4110 | 6952 | 52418 | 10.7 | 7021 | 6.1 | 4003 |
+| 5 base | standing | 10 | 96927 | 56597 | 15993 | 1817 | 93 | 75844 | 876 | 4109 | 6259 | 79934 | 7.6 | 7391 | 10.8 | 10468 |
+| 5 base | walking | 10 | 98876 | 57340 | 13510 | 1817 | 93 | 74118 | 875 | 4112 | 9102 | 78209 | 8.1 | 7960 | 11.7 | 11544 |
+| 6 helpers | standing | 13 | 76567 | 40179 | 8280 | 1143 | 1277 | 51687 | 770 | 4109 | 11777 | 55775 | 9.0 | 6891 | 2.5 | 1952 |
+| 6 helpers | walking | 13 | 76567 | 40277 | 9133 | 1143 | 1258 | 52619 | 769 | 4112 | 10806 | 56710 | 8.0 | 6087 | 2.5 | 1876 |
+| 7 xu inventory | standing | 33 | 30618 | 0 | 0 | 0 | 0 | 18443 | 0 | 4117 | 4901 | 4117 | 0.0 | 0 | 0.0 | 0 |
+| 7 xu inventory | walking | 33 | 30607 | 0 | 0 | 0 | 0 | 18443 | 0 | 4117 | 4900 | 4117 | 0.0 | 0 | 0.0 | 0 |
+| 8 ship map | standing | 33 | 30607 | 0 | 0 | 0 | 0 | 12806 | 0 | 4110 | 10543 | 4110 | 0.0 | 0 | 0.0 | 0 |
+| 8 ship map | walking | 33 | 30613 | 0 | 0 | 0 | 0 | 12806 | 0 | 4110 | 10539 | 4110 | 0.0 | 0 | 0.0 | 0 |
+| 9 tools icons | standing | 60 | 16666 | 0 | 0 | 0 | 0 | 5755 | 0 | 4104 | 3876 | 4104 | 0.0 | 0 | 0.0 | 0 |
+| 9 tools icons | walking | 60 | 16638 | 0 | 0 | 0 | 0 | 5755 | 0 | 4104 | 3844 | 4104 | 0.0 | 0 | 0.0 | 0 |
+| 10 message faces | standing | 11 | 91825 | 39794 | 15993 | 1852 | 93 | 68338 | 10564 | 4124 | 12822 | 72434 | 6.5 | 5992 | 1.9 | 1745 |
+| 10 message faces | walking | 11 | 91900 | 39791 | 15993 | 1853 | 93 | 68335 | 10565 | 4124 | 12824 | 72435 | 6.2 | 5698 | 2.1 | 1884 |
+| 11 tank wall | standing | 10 | 102434 | 45999 | 15993 | 1817 | 92 | 64815 | 876 | 4117 | 4565 | 68911 | 6.2 | 6300 | 5.6 | 5736 |
+| 11 tank wall | walking | 10 | 101812 | 47047 | 13546 | 1817 | 93 | 63415 | 875 | 4115 | 6392 | 67510 | 6.5 | 6618 | 6.3 | 6440 |
+
+== mid ==
+
+Bench run 2026-12-28 15:55, unpackArt() at boot 112009 us. us per frame; total draw = the eight onRender stages + flush (no vsync wait); render: all of onRender; ship map, tools icons and xu inventory: the stage columns are 0 and total draw us is the flush only, so compare render; load, slow: share of PC samples in the terrain block load and slow path of src/curved.cpp (inline frames only), us = share x frame_us.
+
+| scene | mode | fps | frame_us | terrain | trees | sky | sprites | render | hud | flush | vsync | total draw us | load % | load us | slow % | slow us |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 surface | standing | 17 | 59256 | 39332 | 8703 | 1536 | 93 | 50554 | 853 | 3144 | 0 | 53678 | 9.0 | 5348 | 3.2 | 1911 |
+| 1 surface | walking | 16 | 62229 | 40109 | 10573 | 1537 | 94 | 53203 | 853 | 3144 | 0 | 56327 | 9.8 | 6114 | 3.1 | 1945 |
+| 2 underground | standing | 18 | 56648 | 47171 | 4 | 5 | 93 | 48164 | 855 | 3147 | 0 | 51292 | 13.3 | 7534 | 3.9 | 2209 |
+| 2 underground | walking | 18 | 56961 | 47437 | 4 | 5 | 94 | 48429 | 853 | 3145 | 0 | 51555 | 13.2 | 7490 | 4.0 | 2278 |
+| 3 jungle | standing | 17 | 58576 | 40349 | 7219 | 844 | 307 | 49467 | 710 | 3146 | 0 | 52592 | 9.6 | 5623 | 3.4 | 1962 |
+| 3 jungle | walking | 17 | 59340 | 40466 | 7788 | 844 | 307 | 50153 | 710 | 3146 | 0 | 53278 | 10.5 | 6216 | 3.2 | 1899 |
+| 4 volcano | standing | 17 | 60207 | 49146 | 8 | 1692 | 93 | 51829 | 854 | 3144 | 0 | 54954 | 11.2 | 6758 | 16.2 | 9738 |
+| 4 volcano | walking | 18 | 56324 | 45514 | 8 | 1691 | 94 | 48197 | 853 | 3145 | 0 | 51322 | 12.8 | 7224 | 6.2 | 3520 |
+| 5 base | standing | 12 | 85830 | 56833 | 12707 | 1536 | 93 | 72506 | 854 | 3143 | 0 | 75628 | 8.2 | 6995 | 11.8 | 10085 |
+| 5 base | walking | 12 | 85076 | 57610 | 10474 | 1535 | 94 | 71061 | 853 | 3145 | 0 | 74185 | 9.3 | 7891 | 12.6 | 10677 |
+| 6 helpers | standing | 17 | 60392 | 40313 | 7219 | 844 | 1282 | 50448 | 753 | 3143 | 0 | 53571 | 10.7 | 6462 | 3.6 | 2174 |
+| 6 helpers | walking | 16 | 61144 | 40404 | 7810 | 844 | 1263 | 51111 | 752 | 3144 | 0 | 54234 | 9.2 | 5610 | 4.0 | 2430 |
+| 7 xu inventory | standing | 43 | 23145 | 0 | 0 | 0 | 0 | 17858 | 0 | 3144 | 0 | 3144 | 0.0 | 0 | 0.0 | 0 |
+| 7 xu inventory | walking | 43 | 23146 | 0 | 0 | 0 | 0 | 17857 | 0 | 3145 | 0 | 3145 | 0.0 | 0 | 0.0 | 0 |
+| 8 ship map | standing | 58 | 17371 | 0 | 0 | 0 | 0 | 12447 | 0 | 3144 | 0 | 3144 | 0.0 | 0 | 0.0 | 0 |
+| 8 ship map | walking | 58 | 17368 | 0 | 0 | 0 | 0 | 12447 | 0 | 3144 | 0 | 3144 | 0.0 | 0 | 0.0 | 0 |
+| 9 tools icons | standing | 60 | 16666 | 0 | 0 | 0 | 0 | 5063 | 0 | 3145 | 0 | 3145 | 0.0 | 0 | 0.0 | 0 |
+| 9 tools icons | walking | 60 | 16666 | 0 | 0 | 0 | 0 | 5063 | 0 | 3144 | 0 | 3144 | 0.0 | 0 | 0.0 | 0 |
+| 10 message faces | standing | 14 | 73453 | 39893 | 12707 | 1571 | 93 | 64891 | 10587 | 3145 | 0 | 68011 | 8.8 | 6464 | 3.0 | 2185 |
+| 10 message faces | walking | 14 | 73452 | 39892 | 12707 | 1571 | 93 | 64890 | 10587 | 3145 | 0 | 68009 | 8.2 | 6023 | 3.0 | 2222 |
+| 11 tank wall | standing | 11 | 92917 | 46137 | 12707 | 1536 | 93 | 61364 | 854 | 3144 | 0 | 64488 | 7.2 | 6736 | 6.3 | 5831 |
+| 11 tank wall | walking | 11 | 90440 | 47216 | 10566 | 1536 | 94 | 60302 | 853 | 3145 | 0 | 63427 | 7.6 | 6919 | 7.0 | 6331 |
+
+== after ==
+
+Bench run 2026-12-28 16:12, unpackArt() at boot 112007 us. us per frame; total draw = the eight onRender stages + flush (no vsync wait); render: all of onRender; ship map, tools icons and xu inventory: the stage columns are 0 and total draw us is the flush only, so compare render; load, slow: share of PC samples in the terrain block load and slow path of src/curved.cpp (inline frames only), us = share x frame_us.
+
+| scene | mode | fps | frame_us | terrain | trees | sky | sprites | render | hud | flush | vsync | total draw us | load % | load us | slow % | slow us |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 surface | standing | 17 | 58296 | 39238 | 7924 | 1536 | 92 | 49686 | 858 | 3145 | 0 | 52810 | 9.5 | 5553 | 3.4 | 1997 |
+| 1 surface | walking | 16 | 60630 | 40001 | 9233 | 1536 | 93 | 51760 | 859 | 3145 | 0 | 54884 | 11.0 | 6669 | 3.5 | 2092 |
+| 2 underground | standing | 18 | 56433 | 46996 | 4 | 5 | 92 | 47996 | 861 | 3144 | 0 | 51119 | 12.8 | 7223 | 4.1 | 2300 |
+| 2 underground | walking | 18 | 56750 | 47265 | 4 | 5 | 93 | 48264 | 860 | 3143 | 0 | 51387 | 13.9 | 7888 | 4.2 | 2384 |
+| 3 jungle | standing | 17 | 57410 | 40233 | 6268 | 845 | 307 | 48404 | 714 | 3144 | 0 | 51528 | 10.7 | 6114 | 3.2 | 1837 |
+| 3 jungle | walking | 17 | 58285 | 40383 | 6864 | 845 | 307 | 49151 | 713 | 3144 | 0 | 52273 | 10.3 | 6018 | 2.9 | 1690 |
+| 4 volcano | standing | 17 | 60063 | 48994 | 8 | 1692 | 92 | 51684 | 860 | 3143 | 0 | 54806 | 10.7 | 6427 | 15.3 | 9190 |
+| 4 volcano | walking | 18 | 56152 | 45376 | 8 | 1692 | 93 | 48067 | 859 | 3142 | 0 | 51187 | 11.2 | 6261 | 7.4 | 4169 |
+| 5 base | standing | 12 | 84460 | 56597 | 11567 | 1536 | 92 | 71136 | 860 | 3143 | 0 | 74258 | 9.0 | 7623 | 11.9 | 10072 |
+| 5 base | walking | 12 | 83679 | 57364 | 9462 | 1535 | 93 | 69808 | 860 | 3142 | 0 | 72929 | 9.4 | 7908 | 12.5 | 10439 |
+| 6 helpers | standing | 17 | 59199 | 40182 | 6267 | 845 | 1284 | 49372 | 757 | 3140 | 0 | 52492 | 10.3 | 6083 | 2.9 | 1732 |
+| 6 helpers | walking | 17 | 59978 | 40291 | 6866 | 845 | 1265 | 50061 | 756 | 3141 | 0 | 53181 | 10.5 | 6283 | 3.7 | 2204 |
+| 7 xu inventory | standing | 43 | 23162 | 0 | 0 | 0 | 0 | 17870 | 0 | 3144 | 0 | 3144 | 0.0 | 0 | 0.0 | 0 |
+| 7 xu inventory | walking | 43 | 23156 | 0 | 0 | 0 | 0 | 17870 | 0 | 3144 | 0 | 3144 | 0.0 | 0 | 0.0 | 0 |

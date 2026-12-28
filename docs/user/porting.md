@@ -46,7 +46,7 @@ Order of implementation: time, display, input, storage, audio. Each step can be 
 | `pge_error pge_hal_display_flush(pge_rect r, uint16_t* px)` | `px` is `r.w*r.h` RGB565, row-major, stride `r.w`. One outstanding flush. Rect inside display coordinates, else InvalidArg. Caller owns `px` until `wait()` returns (sync platform: until `flush` returns); content undefined afterwards. | A full-screen test pattern and a small off-origin rect appear at the right place; an out-of-range rect returns -1. |
 | `pge_error pge_hal_display_wait(void)` | Returns when the last flush ended; no-op on sync platforms. | Returns 0 after every flush; on an async platform the buffer may be reused only after it returns. |
 | `void pge_hal_display_frame_begin(void)` | Hint, may be empty. | Compiles and links. |
-| `void pge_hal_display_frame_end(void)` | `PGE_DISP_VSYNC` set: buffer swap, blocks until latched. Else a hint. | With VSYNC: frame N+1 never draws into the buffer being scanned out (no tearing in a scrolling test). |
+| `void pge_hal_display_frame_end(void)` | `PGE_DISP_VSYNC` set: queues the buffer swap at vertical blanking; blocks only as long as needed so that the next `flush` does not write the buffer being scanned out. Else a hint. | With VSYNC: frame N+1 never draws into the buffer being scanned out (no tearing in a scrolling test). |
 
 None of the display calls is ISR-safe.
 
@@ -96,7 +96,7 @@ No medium: return -4 from all of them, so `mount` fails. The sandbox example the
 |---|---|---|---|
 | `PGE_DISP_ASYNC` | `0x01` | Flush can return before the transfer ends (DMA or an interrupt-driven bus). Then `flush` blocks only until the previous flush ended, `wait` blocks until the last one ended, and the caller keeps the buffer until `wait` returns. | Not set. Flush is synchronous and `pge_hal_display_wait` returns 0. |
 | `PGE_DISP_TRANSPOSED` | `0x02` | The panel is natively rotated (portrait) and the core renders in the landscape orientation it asked for: the platform rotates inside `flush`. The core always renders in the orientation `want_w/h` names. | Set when the logical size is 320x240 (panel 240x320). Not set for 240x320. `PGE_F429_ROT` picks the direction (0 = upright, confirmed on the board). |
-| `PGE_DISP_VSYNC` | `0x04` | Two scan-out buffers exist. `flush` writes the back buffer, `frame_end` swaps and blocks until the swap is latched, so frame N+1 never draws into the buffer being scanned out. | Set when the back buffer option is on (`pge_f429_set_opts(dma2d, backbuf)`, `backbuf` = 1): `frame_end` reloads the LTDC at vertical blanking and swaps FB0 / FB1. Without it flush writes the displayed buffer and tearing is accepted. |
+| `PGE_DISP_VSYNC` | `0x04` | Two or more scan-out buffers exist. `flush` writes a buffer that is not being scanned out, `frame_end` queues the swap. A port with two buffers blocks in `frame_end` until the swap is latched; with three it blocks only while the previous swap is still pending. | Set when the back buffer option is on (`pge_f429_set_opts(dma2d, backbuf)`, `backbuf` = 1): `frame_end` queues an LTDC reload at vertical blanking and rotates FB0 / FB1 / FB2. Without it flush writes the displayed buffer and tearing is accepted. |
 
 Other display rules:
 
@@ -140,7 +140,7 @@ Directory `platform/stm32f429i_disco/`:
 |---|---|
 | `pge_profile.h` | `PGE_PROFILE_LARGE` 1, `PGE_LOGICAL_W` 320, `PGE_LOGICAL_H` 240 (landscape; the panel is portrait). |
 | `board.h`, `board.c` | `pge_board_init` (HAL, 180 MHz clock, DWT, SysTick, LEDs), `pge_board_led`, `pge_sdram_selftest`, the `pge_dbg_log` ring buffer (no UART), and the time HAL `pge_hal_time_us` / `pge_hal_time_delay_us` (DWT cycle counter accumulated into microseconds, interrupts masked while reading). |
-| `display_ltdc.c` | The display HAL on the LTDC: 240x320 panel, framebuffers FB0 0xD0000000 and FB1 0xD0040000 in SDRAM, landscape transpose by CPU copy, portrait copy by memcpy or DMA2D, optional vsync back buffer. `pge_f429_set_opts`, `pge_f429_bench_fill`. |
+| `display_ltdc.c` | The display HAL on the LTDC: 240x320 panel, framebuffers FB0 0xD0000000, FB1 0xD0026000 and FB2 0xD004C000 in SDRAM, landscape transpose by CPU copy, portrait copy by memcpy or DMA2D, optional vsync back buffers. `pge_f429_set_opts`, `pge_f429_bench_fill`. |
 | `input_gpio.c` | The input HAL: USER button, external buttons on GPIO, KY-023 analog stick on ADC1, STMPE811 touch through the ST BSP. Pin table in [hardware.md](hardware.md). |
 | `audio_sai.c` | The audio HAL: SAI1 block A as I2S master transmitter, circular DMA, to a MAX98357A-class amplifier on PE4/PE5/PE6. |
 | `STM32F429ZITX_FLASH.ld` | Linker script, passed with `-T`. |

@@ -25,7 +25,7 @@ void pge_dbg_puts(const char* s);               /* any length; pge_dbg_printf tr
 void pge_dbg_printf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* Display options (display_ltdc.c). Call before pge_hal_display_init; may also be changed between inits.
- * dma2d: portrait (240x320) flush through DMA2D M2M, ignored in landscape. backbuf: second framebuffer + vsync swap. */
+ * dma2d: portrait (240x320) flush through DMA2D M2M, ignored in landscape. backbuf: three framebuffers + vsync swap. */
 void pge_f429_set_opts(int dma2d, int backbuf);
 void pge_f429_bench_fill(int use_dma2d, uint16_t color);   /* fill the whole 240x320 write framebuffer (micro benchmark) */
 

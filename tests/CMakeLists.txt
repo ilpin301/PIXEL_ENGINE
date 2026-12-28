@@ -4,7 +4,8 @@ add_test(NAME version COMMAND test_version)
 
 add_executable(test_gfx test_gfx.cpp)
 target_link_libraries(test_gfx PRIVATE pge_core)
-target_include_directories(test_gfx PRIVATE ${PROJECT_SOURCE_DIR}/examples/proto)
+target_include_directories(test_gfx PRIVATE ${PROJECT_SOURCE_DIR}/examples/proto
+  ${PROJECT_SOURCE_DIR}/platform/stm32f429i_disco)  # panel_copy.h
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test_gfx PRIVATE -Wall -Wextra)
 endif()

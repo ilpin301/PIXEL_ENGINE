@@ -28,7 +28,7 @@ add_library(pge_f429_hal STATIC
   ${PGE_F429_OWN})
 set_source_files_properties(${PGE_F429_OWN} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")   # Cube stays unwarned
 set(PGE_F429_ROT 0 CACHE STRING "landscape rotation: 1 = panelX 239-y/panelY x, 0 = panelX y/panelY 319-x")
-set(PGE_F429_BACKBUF 0 CACHE STRING "scene firmware: 1 = vsync back buffer (FB1) in pge_f429_scene")
+set(PGE_F429_BACKBUF 0 CACHE STRING "scene firmware: 1 = vsync back buffers in pge_f429_scene")
 target_compile_definitions(pge_f429_hal PUBLIC STM32F429xx USE_HAL_DRIVER PGE_F429_ROT=${PGE_F429_ROT}
                            PGE_F429_BACKBUF=${PGE_F429_BACKBUF})
 target_include_directories(pge_f429_hal PUBLIC

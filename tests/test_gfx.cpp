@@ -3,6 +3,7 @@
 #include <initializer_list>
 #include "pge/gfx.h"
 #include "pge/hal/display.h"
+#include "panel_copy.h"
 #include "scene.h"
 
 #define PGE_CHECK(cond) \
@@ -174,8 +175,45 @@ static int testBadArgs() {
   return 0;
 }
 
+// fillRect uses 32-bit stores: every start alignment and short width, plus a full-width multi-row rect; the odd canvas
+// width makes rows alternate between the two alignments
+static int testFill() {
+  static Color ref[W * BAND];
+  for (int cw : {13, (int)W}) {
+    for (int k = 0; k <= 4 * 12; k++) {
+      const pge::Rect r = k < 4 * 12 ? pge::Rect{k / 12, 1, k % 12, 3} : pge::Rect{-2, 2, cw + 5, 4};
+      memReset();
+      for (int i = 0; i < W * BAND; i++) ref[i] = kBg;
+      for (int y = r.y; y < r.y + r.h; y++)
+        for (int x = r.x; x < r.x + r.w; x++)
+          if (x >= 0 && x < cw) ref[y * cw + x] = kFg;
+      pge::Canvas c(g_mem + GUARD, cw, BAND, 0, BAND, 0);
+      c.fillRect(r, kFg);
+      PGE_CHECK(guardsIntact());
+      PGE_CHECK(std::memcmp(ref, g_mem + GUARD, sizeof ref) == 0);
+    }
+  }
+  return 0;
+}
+
+static int testCopyColumn() {
+  static uint16_t src[45], want[16];
+  alignas(4) static uint16_t dst[16];
+  for (int i = 0; i < 45; i++) src[i] = (uint16_t)(i * 7 + 1);
+  for (int off = 0; off < 2; off++)
+    for (uint32_t n = 0; n <= 9; n++) {
+      for (int i = 0; i < 16; i++) dst[i] = want[i] = 0xDEAD;
+      for (uint32_t k = 0; k < n; k++) want[2 + off + k] = src[k * 5];
+      pge_copy_column(dst + 2 + off, src, 5, n);
+      PGE_CHECK(std::memcmp(dst, want, sizeof dst) == 0);
+    }
+  return 0;
+}
+
 int main() {
   int rc;
+  if ((rc = testFill())) return rc;
+  if ((rc = testCopyColumn())) return rc;
   if ((rc = testBandVsFull())) return rc;
   if ((rc = testCoverage())) return rc;
   if ((rc = testClipping())) return rc;

@@ -1,11 +1,12 @@
-/* hal/display.h on the LTDC, 240x320 RGB565 panel, framebuffers in SDRAM (FB0 0xD0000000, FB1 0xD0040000).
+/* hal/display.h on the LTDC, 240x320 RGB565 panel, framebuffers in SDRAM (FB0..FB2 at 0xD0000000, 0x26000 apart).
  *  - logical 320x240: landscape-transposed, CPU transpose copy (default; PGE_F429_ROT picks the direction).
  *  - logical 240x320: portrait-native, rows copied as is: memcpy, or DMA2D M2M when pge_f429_set_opts(1, ..).
- *  - backbuf=1: flush writes FB(back); frame_end reloads LTDC at vblank and swaps (PGE_DISP_VSYNC).
- *    backbuf=0: flush writes the displayed buffer (tearing accepted).
+ *  - backbuf=1: three buffers; flush writes FB(back), frame_end queues the swap at vblank (PGE_DISP_VSYNC).
+ *    backbuf=0: flush writes FB0, the displayed buffer (tearing accepted).
  * Hardware init runs on the first pge_hal_display_init only; later calls just switch orientation and options. */
 #include <string.h>
 #include "board.h"
+#include "panel_copy.h"
 #include "pge/hal/display.h"
 #include "stm32f429i_discovery_lcd.h"
 
@@ -13,8 +14,8 @@
 #define PGE_F429_ROT 0  /* 1: panelX = 239 - y, panelY = x.  0: panelX = y, panelY = 319 - x */
 #endif
 
-#define FB0_ADDR 0xD0000000u
-#define FB1_ADDR 0xD0040000u
+/* i = 0..2; all below 0xD0080000, which a game's screen recorder borrows */
+#define FB_ADDR(i) (0xD0000000u + (uint32_t)(i) * 0x26000u)
 #define PAN_W 240u
 #define PAN_H 320u
 #define FB_PIXELS (PAN_W * PAN_H)
@@ -26,8 +27,7 @@ static int s_hw_ready, s_dma2d_ready;
 static int s_opt_dma2d, s_opt_backbuf;   /* requested via pge_f429_set_opts */
 static int s_portrait, s_use_dma2d, s_vsync;   /* active since the last init */
 static uint32_t s_lw = 320u, s_lh = 240u;      /* logical size */
-static uint16_t* s_front = (uint16_t*)FB0_ADDR;
-static uint16_t* s_back = (uint16_t*)FB0_ADDR;   /* flush target; == s_front when not vsync */
+static uint32_t s_back;   /* index of the flush target; stays 0 (the displayed buffer) without vsync */
 
 void pge_f429_set_opts(int dma2d, int backbuf) {
   s_opt_dma2d = dma2d;
@@ -102,7 +102,7 @@ pge_error pge_hal_display_init(uint16_t want_w, uint16_t want_h, pge_display_inf
     cfg.WindowY0 = 0;
     cfg.WindowY1 = PAN_H;
     cfg.PixelFormat = LTDC_PIXEL_FORMAT_RGB565;
-    cfg.FBStartAdress = FB0_ADDR;
+    cfg.FBStartAdress = FB_ADDR(0);
     cfg.Alpha = 255;
     cfg.Alpha0 = 0;
     cfg.BlendingFactor1 = LTDC_BLENDING_FACTOR1_PAxCA;   /* same as the BSP layer init */
@@ -111,12 +111,11 @@ pge_error pge_hal_display_init(uint16_t want_w, uint16_t want_h, pge_display_inf
     cfg.ImageHeight = PAN_H;
     if (HAL_LTDC_ConfigLayer(&LtdcHandler, &cfg, 0) != HAL_OK) return -1;   /* enables the layer, immediate reload */
     s_hw_ready = 1;
-  } else {   /* a previous run may have left FB1 on screen */
-    LTDC_Layer1->CFBAR = FB0_ADDR;
+  } else {   /* a previous run may have left another buffer on screen */
+    LTDC_Layer1->CFBAR = FB_ADDR(0);
     LTDC->SRCR = LTDC_SRCR_IMR;
   }
-  memset((void*)FB0_ADDR, 0, FB_PIXELS * 2u);
-  memset((void*)FB1_ADDR, 0, FB_PIXELS * 2u);
+  for (uint32_t i = 0; i < 3u; i++) memset((void*)FB_ADDR(i), 0, FB_PIXELS * 2u);
 
   s_portrait = portrait;
   s_lw = want_w;
@@ -124,8 +123,7 @@ pge_error pge_hal_display_init(uint16_t want_w, uint16_t want_h, pge_display_inf
   s_use_dma2d = portrait && s_opt_dma2d;   /* DMA2D only helps the straight copy; landscape stays CPU transpose */
   if (s_use_dma2d && dma2d_init() != 0) return -1;
   s_vsync = s_opt_backbuf != 0;
-  s_front = (uint16_t*)FB0_ADDR;
-  s_back = s_vsync ? (uint16_t*)FB1_ADDR : s_front;
+  s_back = s_vsync ? 1u : 0u;
 
   out->panel_w = PAN_W;
   out->panel_h = PAN_H;
@@ -135,7 +133,7 @@ pge_error pge_hal_display_init(uint16_t want_w, uint16_t want_h, pge_display_inf
 
 pge_error pge_hal_display_flush(pge_rect r, uint16_t* px) {
   if (!px || !r.w || !r.h || (uint32_t)r.x + r.w > s_lw || (uint32_t)r.y + r.h > s_lh) return -1;
-  uint16_t* fb = s_back;
+  uint16_t* fb = (uint16_t*)FB_ADDR(s_back);
   if (s_portrait) {
     uint16_t* dst = fb + (uint32_t)r.y * PAN_W + r.x;
     if (s_use_dma2d) {
@@ -157,8 +155,7 @@ pge_error pge_hal_display_flush(pge_rect r, uint16_t* px) {
     uint16_t* dst = fb + x * PAN_W + (PAN_W - 1u - r.y);
     for (uint32_t j = 0; j < r.h; j++) *dst-- = px[j * r.w + i];
 #else
-    uint16_t* dst = fb + (PAN_H - 1u - x) * PAN_W + r.y;
-    for (uint32_t j = 0; j < r.h; j++) *dst++ = px[j * r.w + i];
+    pge_copy_column(fb + (PAN_H - 1u - x) * PAN_W + r.y, px + i, r.w, r.h);
 #endif
   }
   return 0;
@@ -169,12 +166,11 @@ void pge_hal_display_frame_begin(void) {}
 
 void pge_hal_display_frame_end(void) {
   if (!s_vsync) return;
-  LTDC_Layer1->CFBAR = (uint32_t)s_back;
+  while (LTDC->SRCR & LTDC_SRCR_VBR) {}        /* only the previous swap can still be pending */
+  LTDC_Layer1->CFBAR = FB_ADDR(s_back);
   LTDC->SRCR = LTDC_SRCR_VBR;                  /* reload at the next vertical blanking */
-  while (LTDC->SRCR & LTDC_SRCR_VBR) {}
-  uint16_t* t = s_front;
-  s_front = s_back;
-  s_back = t;
+  /* Round robin without waiting is safe: the previous swap has latched, so the buffer two frames old is not scanned. */
+  s_back = (s_back + 1u) % 3u;
 }
 
 /* Micro benchmark helper: fill the whole write framebuffer with one RGB565 colour. */
@@ -183,7 +179,7 @@ void pge_f429_bench_fill(int use_dma2d, uint16_t color) {
     DMA2D->CR = DMA2D_R2M;                       /* Mode = R2M, START clear */
     DMA2D->OPFCCR = DMA2D_OUTPUT_RGB565;
     DMA2D->OCOLR = color;
-    DMA2D->OMAR = (uint32_t)s_back;
+    DMA2D->OMAR = FB_ADDR(s_back);
     DMA2D->OOR = 0;
     DMA2D->NLR = (PAN_W << DMA2D_NLR_PL_Pos) | PAN_H;
     DMA2D->CR |= DMA2D_CR_START;
@@ -192,7 +188,7 @@ void pge_f429_bench_fill(int use_dma2d, uint16_t color) {
     DMA2D->CR = DMA2D_M2M;                       /* back to the mode HAL_DMA2D_Init set */
     return;
   }
-  uint32_t* p = (uint32_t*)s_back;
+  uint32_t* p = (uint32_t*)FB_ADDR(s_back);
   uint32_t v = (uint32_t)color | ((uint32_t)color << 16);
   for (uint32_t i = 0; i < FB_PIXELS / 2u; i++) p[i] = v;
 }

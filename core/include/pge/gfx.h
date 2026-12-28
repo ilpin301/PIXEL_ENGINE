@@ -28,7 +28,13 @@ struct SpriteSheet { const uint8_t* px; const Color* palette; uint16_t w, h, fra
 // Tile t at px + t*tile_w*tile_h; indexed. With `transparent` pixel index 0 is skipped (layers drawn over others),
 // otherwise every pixel is written. Tile ids are not range-checked (no tile count yet).
 struct Tileset { const uint8_t* px; const Color* palette; uint8_t tile_w, tile_h; bool transparent = false; };
-struct TileLayer { const uint8_t* tiles; uint16_t w, h; const Tileset* set; };
+// row_span: optional table from tileRowSpans; tilemapRotated of a transparent set skips the empty texels outside it.
+// It must match tiles and set->px.
+struct TileLayer { const uint8_t* tiles; uint16_t w, h; const Tileset* set; const uint16_t* row_span = nullptr; };
+// For each layer pixel row r (l.h * tile_h rows): out[2r] = first x with a non-zero index, out[2r+1] = one past the
+// last one; an empty row is {0xFFFF, 0}. out holds 2 * l.h * tile_h values. A null set or tiles, or tile size 0,
+// writes nothing.
+void tileRowSpans(const TileLayer& l, uint16_t* out);
 
 // Text is UTF-8. Codepoint first + i (i < count) is glyph i; codepoints outside that block come from `ranges` (sorted by
 // first, non-overlapping): range codepoints first..first + count - 1 are glyphs glyph..glyph + count - 1. Glyph g is h
@@ -85,6 +91,7 @@ class Canvas {
   // r = rounded integer sqrt(x * x + y * y), cos_q14 = x * 16384 / r, sin_q14 = y * 16384 / r. Use a vector of length
   // at least about 256 (scale a small one up first): a truncated sqrt or a short vector gives a non-unit result
   // ((1, 1) gives 16384, 16384); with these the result is a unit vector within about 0.5 percent. No trig table needed.
+  // A layer whose tiles are 0, 1, 2, ... in order is detected and skips the tile lookup.
   void tilemapRotated(const TileLayer& l, int ax, int ay, int sx, int sy, int cos_q14, int sin_q14);
 
  private:
