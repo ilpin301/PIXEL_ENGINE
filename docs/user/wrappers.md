@@ -93,7 +93,7 @@ Relative to this repository:
 
 ### 2.6 Debug output: ring buffer, not UART
 
-The board has no UART. Firmware writes text to the RAM ring buffer `pge_dbg_log` (32768 bytes, starts with `PGELOG1`, write offset `pge_dbg_pos`). Read it over ST-LINK; the OpenOCD commands are in `install.md` section 2.7. Whether the same read works from the CubeIDE debugger was not tried.
+The board has no UART. Firmware writes text to the RAM ring buffer `pge_dbg_log` (`PGE_DBG_LOG_BYTES`, default 8192 bytes; `arm-none-eabi-nm -S` shows the size; write offset `pge_dbg_pos`; the `PGELOG1` header appears with the first logged text). Read it over ST-LINK; the OpenOCD commands are in `install.md` section 2.7. Whether the same read works from the CubeIDE debugger was not tried.
 
 ---
 

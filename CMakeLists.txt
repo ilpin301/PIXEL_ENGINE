@@ -40,6 +40,14 @@ option(PGE_BUILD_TESTS "Build host unit tests" ${PGE_TOP_LEVEL})
 if(NOT PGE_TIERB)
   set(PGE_PROFILE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/platform/${PGE_PLATFORM})
 endif()
+# a game's pge_user_config.h, used by pge_core and the F429 USB storage
+set(PGE_USER_CONFIG_DIR "" CACHE PATH "folder holding the game's pge_user_config.h")
+if(PGE_USER_CONFIG_DIR)
+  get_filename_component(PGE_USER_CONFIG_DIR "${PGE_USER_CONFIG_DIR}" ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
+  if(NOT EXISTS "${PGE_USER_CONFIG_DIR}/pge_user_config.h")   # config.h would silently skip it
+    message(FATAL_ERROR "PGE_USER_CONFIG_DIR has no pge_user_config.h: ${PGE_USER_CONFIG_DIR}")
+  endif()
+endif()
 add_subdirectory(core)
 
 if(PGE_TIERB)

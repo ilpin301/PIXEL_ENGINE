@@ -51,6 +51,40 @@ static int dma2d_init(void) {
   return 0;
 }
 
+/* BSP_LCD_Init without its BSP_LCD_SetFont call, the only link reference to the 6,840 B Font24 table. The BSP_LCD_*
+ * drawing functions are not usable afterwards (no font, no LcdDrv). */
+static void lcd_init(void) {
+  LtdcHandler.Instance = LTDC;
+  LtdcHandler.Init.HorizontalSync = ILI9341_HSYNC;
+  LtdcHandler.Init.VerticalSync = ILI9341_VSYNC;
+  LtdcHandler.Init.AccumulatedHBP = ILI9341_HBP;
+  LtdcHandler.Init.AccumulatedVBP = ILI9341_VBP;
+  LtdcHandler.Init.AccumulatedActiveW = 269;
+  LtdcHandler.Init.AccumulatedActiveH = 323;
+  LtdcHandler.Init.TotalWidth = 279;
+  LtdcHandler.Init.TotalHeigh = 327;
+  LtdcHandler.Init.Backcolor.Red = 0;
+  LtdcHandler.Init.Backcolor.Blue = 0;
+  LtdcHandler.Init.Backcolor.Green = 0;
+
+  RCC_PeriphCLKInitTypeDef clk = {0};   /* LTDC clock: PLLSAI 192 MHz / 4 / 8 = 6 MHz */
+  clk.PeriphClockSelection = RCC_PERIPHCLK_LTDC;
+  clk.PLLSAI.PLLSAIN = 192;
+  clk.PLLSAI.PLLSAIR = 4;
+  clk.PLLSAIDivR = RCC_PLLSAIDIVR_8;
+  HAL_RCCEx_PeriphCLKConfig(&clk);
+
+  LtdcHandler.Init.HSPolarity = LTDC_HSPOLARITY_AL;
+  LtdcHandler.Init.VSPolarity = LTDC_VSPOLARITY_AL;
+  LtdcHandler.Init.DEPolarity = LTDC_DEPOLARITY_AL;
+  LtdcHandler.Init.PCPolarity = LTDC_PCPOLARITY_IPC;
+
+  BSP_LCD_MspInit();
+  HAL_LTDC_Init(&LtdcHandler);
+  ili9341_drv.Init();
+  BSP_SDRAM_Init();
+}
+
 pge_error pge_hal_display_init(uint16_t want_w, uint16_t want_h, pge_display_info* out) {
   if (!out) return -1;
   int portrait;
@@ -59,7 +93,7 @@ pge_error pge_hal_display_init(uint16_t want_w, uint16_t want_h, pge_display_inf
   else return -1;
 
   if (!s_hw_ready) {
-    if (BSP_LCD_Init() != LCD_OK) return -1;   /* also inits SDRAM */
+    lcd_init();   /* also inits SDRAM */
     /* BSP REFRESH_COUNT 1386 assumes 180 MHz; USB builds run 168 MHz -> 68.5 ms refresh, over the 64 ms spec */
     FMC_Bank5_6->SDRTR = (FMC_Bank5_6->SDRTR & ~0x3FFEu) | (((SystemCoreClock / 2u / 64000u - 20u) << 1) & 0x3FFEu);
     LTDC_LayerCfgTypeDef cfg = {0};

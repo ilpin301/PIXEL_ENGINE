@@ -83,7 +83,7 @@ as `Error`; finally `onDestroy()` if present.
 
 ## pge/config.h
 
-Compile-time configuration. Order: optional game-side `pge_user_config.h`, then the board's `pge_profile.h` (exactly one
+Compile-time configuration. Order: optional game-side `pge_user_config.h` (folder: CMake `PGE_USER_CONFIG_DIR`), then the board's `pge_profile.h` (exactly one
 `PGE_PROFILE_*` = 1, plus `PGE_LOGICAL_W/H`), then the defaults below. Every macro can be pre-set.
 
 Helpers: `PGE_PROFILE_SMALL`, `PGE_PROFILE_MEDIUM`, `PGE_PROFILE_LARGE` (each defaults to 0; a `static_assert` requires

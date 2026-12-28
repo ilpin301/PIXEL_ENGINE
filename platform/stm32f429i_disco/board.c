@@ -8,14 +8,16 @@
 #include "pge/hal/time.h"
 
 /* ---- debug log ---------------------------------------------------------------------------- */
-#define LOG_SIZE 32768u
+#define LOG_SIZE PGE_DBG_LOG_BYTES
 #define LOG_START 8u   /* keeps the "PGELOG1\n" magic; the ring wraps back to here */
-__attribute__((used)) char pge_dbg_log[LOG_SIZE] = "PGELOG1\n";
+_Static_assert(LOG_SIZE > LOG_START + 1, "PGE_DBG_LOG_BYTES too small");
+__attribute__((used)) char pge_dbg_log[LOG_SIZE];   /* no initialiser: .bss, costs no flash */
 __attribute__((used)) volatile uint32_t pge_dbg_pos = LOG_START;
 __attribute__((used)) volatile uint32_t pge_dbg_now_us;
 
 void pge_dbg_puts(const char* s) {
   uint32_t p = pge_dbg_pos;
+  if (!pge_dbg_log[0]) memcpy(pge_dbg_log, "PGELOG1\n", LOG_START);
   for (; *s; s++) {
     pge_dbg_log[p++] = *s;
     if (p >= LOG_SIZE) p = LOG_START;

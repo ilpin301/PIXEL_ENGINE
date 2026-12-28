@@ -107,7 +107,7 @@ Example:
 cmake --build build-f429 --target flash_f429_sandbox
 ```
 
-Reading the debug log (there is no UART). The ring buffer `pge_dbg_log` is 32768 bytes and starts with the string `PGELOG1`; the write offset is the uint32 `pge_dbg_pos`. Symbol addresses move with every build, so look them up first:
+Reading the debug log (there is no UART). The ring buffer `pge_dbg_log` is `PGE_DBG_LOG_BYTES` bytes (default 8192; `arm-none-eabi-nm -S` shows the size) and starts with the string `PGELOG1`, which appears with the first logged text; the write offset is the uint32 `pge_dbg_pos`. Symbol addresses move with every build, so look them up first (the B1 elf used here keeps 32768 bytes; other firmwares: dump 8192):
 
 ```bash
 arm-none-eabi-nm build-f429/platform/stm32f429i_disco/pge_f429_b1.elf | grep -E "pge_dbg_(log|pos)$"

@@ -48,7 +48,7 @@ add_library(pge_f429_usb STATIC
 set_source_files_properties(usb_msc.c ${PROJECT_SOURCE_DIR}/drivers/storage_fatfs/storage_fatfs.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 target_include_directories(pge_f429_usb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${USBH}/Core/Inc ${USBH}/Class/MSC/Inc ${FATFS_SRC}
                            ${PROJECT_SOURCE_DIR}/drivers/storage_fatfs)
-target_include_directories(pge_f429_usb PRIVATE ${PROJECT_SOURCE_DIR}/core/include)   # storage_fatfs.cpp: pge/config.h
+target_include_directories(pge_f429_usb PRIVATE ${PROJECT_SOURCE_DIR}/core/include ${PGE_USER_CONFIG_DIR})   # storage_fatfs.cpp: pge/config.h
 target_link_libraries(pge_f429_usb PUBLIC pge_f429_hal)
 
 # pge_f429_firmware() lives in cmake/pge_f429_firmware.cmake; a game project can call it too
@@ -62,7 +62,9 @@ target_link_libraries(pge_f429_scene PRIVATE pge_core pge_f429_hal)
 add_dependencies(pge_f429_scene pge_b1)   # compile-check b1.cpp for ARM
 pge_f429_firmware(pge_f429_scene flash_f429)
 
-add_executable(pge_f429_b1 ${PROJECT_SOURCE_DIR}/examples/f429/b1_main.cpp)
+# own board.c: B1 prints about 22.7 KB, more than the default 8192 B debug log
+add_executable(pge_f429_b1 ${PROJECT_SOURCE_DIR}/examples/f429/b1_main.cpp board.c)
+target_compile_definitions(pge_f429_b1 PRIVATE PGE_DBG_LOG_BYTES=32768u)
 target_link_libraries(pge_f429_b1 PRIVATE pge_b1 pge_core pge_f429_hal)   # pge_b1 pulls pge_core; core again after b1
 pge_f429_firmware(pge_f429_b1 flash_f429_b1)
 

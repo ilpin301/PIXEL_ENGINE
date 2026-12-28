@@ -204,10 +204,11 @@ Same profile values as the host; the panel is portrait and `display_ltdc` transp
 
 ### Debug ring buffer
 
-There is no UART on this board. The log lives in RAM for OpenOCD: find the string `PGELOG1`.
+There is no UART on this board. The log lives in RAM for OpenOCD: find the string `PGELOG1`, which appears with the first logged text.
+The size is `PGE_DBG_LOG_BYTES` (default 8192, override with a PUBLIC compile definition on `pge_f429_hal`); `arm-none-eabi-nm -S` shows it.
 
 ```c
-extern char              pge_dbg_log[32768];
+extern char              pge_dbg_log[PGE_DBG_LOG_BYTES];
 extern volatile uint32_t pge_dbg_pos;           /* next write offset */
 extern volatile uint32_t pge_dbg_now_us;        /* updated by main each frame */
 void pge_dbg_puts(const char* s);               /* any length; pge_dbg_printf truncates at 127 B */
@@ -216,7 +217,7 @@ void pge_dbg_printf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
 | Symbol | Meaning |
 |---|---|
-| `pge_dbg_log` | 32768-byte log buffer. |
+| `pge_dbg_log` | Log buffer, `PGE_DBG_LOG_BYTES` bytes. |
 | `pge_dbg_pos` | Next write offset. |
 | `pge_dbg_now_us` | Updated by main each frame. |
 | `pge_dbg_puts` | Accepts any length. |

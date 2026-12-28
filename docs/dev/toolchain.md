@@ -65,12 +65,12 @@ cmake -S . -B build-f429 -G Ninja -DPGE_PLATFORM=stm32f429i_disco -DCMAKE_TOOLCH
 cmake --build build-f429                 # -> build-f429/platform/stm32f429i_disco/pge_f429_scene.{elf,bin,hex,map}
 cmake --build build-f429 --target flash_f429   # openocd + ST-LINK (needs the board)
 ```
-Clock 180 MHz (HSE 8 MHz, PLL 8/360/2, overdrive). Orientation: default `PGE_F429_ROT=0` (upright, confirmed on the board); `-DPGE_F429_ROT=1` selects the 180-degree-rotated variant. There is no UART: read the debug ring buffer `pge_dbg_log` (32768 B, starts with the string `PGELOG1`, write offset in the uint32 `pge_dbg_pos`) through OpenOCD memory reads; `pge_dbg_now_us` is updated every frame.
+Clock 180 MHz (HSE 8 MHz, PLL 8/360/2, overdrive). Orientation: default `PGE_F429_ROT=0` (upright, confirmed on the board); `-DPGE_F429_ROT=1` selects the 180-degree-rotated variant. There is no UART: read the debug ring buffer `pge_dbg_log` (`PGE_DBG_LOG_BYTES`, default 8192 B, size shown by `arm-none-eabi-nm -S`; the header `PGELOG1` appears with the first logged text; write offset in the uint32 `pge_dbg_pos`) through OpenOCD memory reads; `pge_dbg_now_us` is updated every frame.
 
 Firmware targets (all in `build-f429/platform/stm32f429i_disco/`): `pge_f429_scene` (+ `flash_f429`), `pge_f429_b1` (+ `flash_f429_b1`; B1 in 4 display variants plus micro benchmarks, ends with `# B1 DONE`, LED4 on; LED3 + `FAILED rc=` on error), `pge_f429_input` (+ `flash_f429_input`; input HAL test screen, buttons PA0/PC11/PC12/PD2/PD5, KY-023 stick on PC3/PA5).
 `-DPGE_F429_BACKBUF=1` makes `pge_f429_scene` use the vsync back buffer (FB1 at 0xD0040000); default 0. The B1 firmware picks its options per variant at run time.
 
-Read the log without a serial port (symbol addresses move with every build, so look them up first):
+Read the log without a serial port (symbol addresses move with every build, so look them up first; the B1 elf used here keeps a 32768 B ring; other firmwares: dump 8192):
 ```bash
 arm-none-eabi-nm build-f429/platform/stm32f429i_disco/pge_f429_b1.elf | grep -E "pge_dbg_(log|pos)$"   # e.g. 20000000 B pge_dbg_log
 openocd -f interface/stlink.cfg -c "transport select hla_swd" -f target/stm32f4x.cfg -c "init" -c "mdw <pge_dbg_pos addr>" -c "dump_image build-f429/dump/log.bin <pge_dbg_log addr> 32768" -c "shutdown"
@@ -120,7 +120,7 @@ Tiled JSON limits: one tileset, plain `data` list, no flip bits, no base64 / com
 - Test: `ctest -R ui`
 ## S8.4b rotation on the F429
 
-- B1 now has 14 items (rotated tile and sprite items) and prints about 22.7 KB per full run into the 32,768 B ring (check the log ends with "# B1 DONE" and pos < 32768).
+- B1 now has 14 items (rotated tile and sprite items) and prints about 22.7 KB per full run, so `pge_f429_b1` alone keeps a 32768 B ring: dump 32768 B and check the log ends with "# B1 DONE" and pos < 32768.
 - Read the ring with openocd as in the F429 section, but give dump_image an absolute path and no quote characters around it (a relative or quoted path makes openocd fail with "couldn't open").
 - Orientation viewer firmware `pge_f429_orient` with `flash_f429_orient` (needs the board): shows the test picture in orient 0..3, 3 s each, log lines `orient=n`.
 - Baseline for S8.x board numbers is docs/benchmarks/raw/f429-head-s8.3.txt (f429.txt of S3.2b is outdated).

@@ -198,7 +198,7 @@ SECTIONS
   } >RAM
 
   /* External SDRAM (S8.2): NOLOAD, so objcopy -O binary ignores it and startup neither copies nor zeroes it. It is usable
-     only after BSP_SDRAM_Init (run by BSP_LCD_Init in pge_hal_display_init). Holds PGE_RAM_EXT buffers. */
+     only after BSP_SDRAM_Init (run by the first pge_hal_display_init). Holds PGE_RAM_EXT buffers. */
   .sdram (NOLOAD) :
   {
     . = ALIGN(8);

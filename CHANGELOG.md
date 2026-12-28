@@ -17,6 +17,7 @@ All notable changes to Pixel Game Engine are listed here. The format follows [Ke
 - `tools/pge_assets.py font` converts a PNG glyph grid into a font blob and C header; `assetFont()` loads the blob zero-copy with validation.
 
 ### Changed
+- F429 memory: the debug log defaults to 8192 B (was 32768, override with `PGE_DBG_LOG_BYTES`) and lives in `.bss`; the display init no longer links the BSP `Font24` table (`BSP_LCD_*` drawing is unusable); new CMake cache variable `PGE_USER_CONFIG_DIR`. Not run on a board.
 - PGE can be added to a game's own CMake project with `add_subdirectory`: engine CMake files no longer use `CMAKE_SOURCE_DIR`, `PGE_BUILD_EXAMPLES` (new) and `PGE_BUILD_TESTS` default to `OFF` in that case, `pge_f429_firmware()` moved to `cmake/pge_f429_firmware.cmake`, `pge_core` passes C++17 on to its users. Example: `examples/subproject`; see `docs/user/install.md` section 7. Host and F429 builds; nothing new run on a board.
 
 ## [0.1.1] - 2026-11-17

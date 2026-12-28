@@ -164,9 +164,9 @@ Example: `cmake -S . -B build-f429 ... -DPGE_F429_ROT=1`.
 
 ### 2.7 Reading the debug log (no serial port)
 
-The board has no UART. Firmware writes text to a ring buffer `pge_dbg_log` (32768 bytes). The buffer starts with the string `PGELOG1`, and the write offset is the `uint32` `pge_dbg_pos`. `pge_dbg_now_us` is updated every frame. Read both through OpenOCD.
+The board has no UART. Firmware writes text to a ring buffer `pge_dbg_log` (`PGE_DBG_LOG_BYTES` bytes, default 8192). The buffer starts with the string `PGELOG1`, which appears with the first logged text, and the write offset is the `uint32` `pge_dbg_pos`. `pge_dbg_now_us` is updated every frame. Read both through OpenOCD.
 
-Symbol addresses change with every build, so look them up first:
+Symbol addresses change with every build, so look them up first (add `-S` to see the buffer size; the B1 elf used here keeps 32768 bytes; other firmwares: dump 8192):
 
 ```bash
 arm-none-eabi-nm build-f429/platform/stm32f429i_disco/pge_f429_b1.elf | grep -E "pge_dbg_(log|pos)$"
@@ -274,6 +274,7 @@ add_subdirectory(<PGE root> pge)
 
 Set `PGE_PLATFORM` before `add_subdirectory`. You can set it as a normal variable or on the command line.
 For the F429, `PGE_CUBE_DIR` works the same way.
+To use a game `pge_user_config.h`, set `PGE_USER_CONFIG_DIR` to its folder, before `add_subdirectory` or with `-D`.
 
 A normal variable wins over the cache entry (the engine sets policy `CMP0126` to NEW), so `CMakeCache.txt` can still show `PGE_PLATFORM=host` while the F429 is built.
 

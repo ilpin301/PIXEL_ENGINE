@@ -127,7 +127,7 @@ How to choose and override:
 
 - Pick the profile that matches the RAM and features of the board; see [modules.md](modules.md) section 3 for the full table and its caveats (band lines for LARGE: `config.h` says 32 where 01-overview says 16; `config.h` is the value in force).
 - `PGE_LOGICAL_W/H` defaults to 160x128 (SMALL) or 320x240; set them in `pge_profile.h` to override (the host and F429 profiles set 320x240 explicitly).
-- Any other macro in the table: `#define` it in `pge_profile.h` (board-wide) or `pge_user_config.h` (per game) before `config.h` reads it.
+- Any other macro in the table: `#define` it in `pge_profile.h` (board-wide) or `pge_user_config.h` (per game; point the CMake cache variable `PGE_USER_CONFIG_DIR` at its folder, before `add_subdirectory` or with `-D`) before `config.h` reads it.
 - `PGE_SCALE` (default 1) must be 1..`PGE_INTEGER_SCALE_MAX`; display size = logical size x `PGE_SCALE`. For `PGE_SCALE` > 1 the init arena grows by `PGE_SCALE_STAGING_BYTES`.
 - `PGE_TICK_HZ` (default 60), `PGE_DEBUG_OVERLAY` (default 1, compiled out at 0) and `PGE_LIGHTING_ENABLED` (default 0) are not profile-dependent.
 - Placement: define `PGE_RAM_FAST`, `PGE_RAM_DMA`, `PGE_RAM_EXT`, `PGE_ROM` in `pge_profile.h` as section attributes of your linker script; leave them undefined to get empty macros. The host profile defines none of them; the F429 profile defines only PGE_RAM_EXT as section .sdram (NOLOAD, upper 4 MB of the SDRAM at 0xD0400000, usable after pge::init(); S8.2).

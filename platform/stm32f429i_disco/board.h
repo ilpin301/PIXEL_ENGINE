@@ -11,8 +11,14 @@ void     pge_board_delay_ms(uint32_t ms);       /* HAL_Delay */
 void     pge_board_led(int which, int on);      /* which: 3 (red, error) or 4 (green, ok) */
 int      pge_sdram_selftest(void);              /* 256 KB at 0xD0100000; 0 = pass, logs result */
 
-/* Debug ring buffer in RAM for OpenOCD (no UART on this board): find the string "PGELOG1". */
-extern char              pge_dbg_log[32768];
+/* Debug ring buffer for OpenOCD (no UART on this board): find the string "PGELOG1".
+ * In internal SRAM, not SDRAM: it is written before SDRAM is on, and SDRAM keeps old text over a reset. All zero until the
+ * first pge_dbg_puts, which writes the "PGELOG1\n" header. A game overrides the size with a PUBLIC compile definition on
+ * target pge_f429_hal; readers take the size from the ELF symbol (arm-none-eabi-nm -S). */
+#ifndef PGE_DBG_LOG_BYTES
+#define PGE_DBG_LOG_BYTES 8192u
+#endif
+extern char              pge_dbg_log[PGE_DBG_LOG_BYTES];
 extern volatile uint32_t pge_dbg_pos;           /* next write offset */
 extern volatile uint32_t pge_dbg_now_us;        /* updated by main each frame */
 void pge_dbg_puts(const char* s);               /* any length; pge_dbg_printf truncates at 127 B */
