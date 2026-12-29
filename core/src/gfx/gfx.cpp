@@ -158,7 +158,7 @@ static void clipSpan(int64_t v0, int32_t d, int64_t lim, int& lo, int& hi) {
 }
 
 // Narrows [lo, hi) to the i with 0 <= a + (i - lo) * d < lim (a is the value at i = lo). 32-bit unsigned division
-// only: the Cortex-M4 has it in hardware. The unsigned sums stay in 32 bits: |a| and lim are at most 32767 << 16 (layer
+// only: the Cortex-M4 has it in hardware. The unsigned sums stay in 32 bits for any a: lim is at most 32767 << 16 (layer
 // <= 32767 px) and |d| at most 65536 (1 px step), both enforced by tilemapRotated's validity checks.
 static void clipSpan32(int32_t a, int32_t d, int32_t lim, int& lo, int& hi) {
   const uint32_t n = (uint32_t)(hi - lo);
@@ -178,6 +178,66 @@ static void clipSpan32(int32_t a, int32_t d, int32_t lim, int& lo, int& hi) {
   if (past > n) past = n;
   hi = lo + (int)past;
   lo += (int)first;
+}
+
+// What a texel fetch of tilemapRotated reads. rowBytes (one tile row of the layer) counts for plain order only.
+struct TexSrc {
+  const uint8_t* px;
+  const uint8_t* tiles;
+  uint32_t rowBytes;
+  int lw, ws, hs;
+};
+// The texel fetches: palette index at the layer point (u, v) in Q16, which is inside the layer. "Plain" = the tiles are
+// 0, 1, 2, ... in order, so the tile id is the cell index.
+// Square plain tiles of 1 << S px: constant shifts keep the whole pixel loop in registers.
+template <int S>
+struct PlainSquare {
+  const uint8_t* px;
+  uint32_t rowBytes;
+  explicit PlainSquare(const TexSrc& t) : px(t.px), rowBytes(t.rowBytes) {}
+  uint8_t operator()(uint32_t u, uint32_t v) const {
+    constexpr uint32_t m = (1u << S) - 1;
+    return px[(v >> (16 + S)) * rowBytes + ((v >> 16 & m) << S) + ((u >> (16 + S)) << 2 * S) + (u >> 16 & m)];
+  }
+};
+struct PlainAny {
+  TexSrc t;
+  uint8_t operator()(uint32_t u, uint32_t v) const {
+    const uint32_t tx = u >> 16, ty = v >> 16;
+    return t.px[(ty >> t.hs) * t.rowBytes + ((ty & ((1u << t.hs) - 1)) << t.ws) + ((tx >> t.ws) << (t.ws + t.hs)) +
+                (tx & ((1u << t.ws) - 1))];
+  }
+};
+struct Mapped {
+  TexSrc t;
+  uint8_t operator()(uint32_t u, uint32_t v) const {
+    const uint32_t tx = u >> 16, ty = v >> 16;
+    const uint8_t id = t.tiles[(int)(ty >> t.hs) * t.lw + (int)(tx >> t.ws)];
+    return t.px[((uint32_t)id << (t.ws + t.hs)) + ((ty & ((1u << t.hs) - 1)) << t.ws) + (tx & ((1u << t.ws) - 1))];
+  }
+};
+
+// The pixel loop of tilemapRotated, p != end. Not inlined: with the row loop's variables around it GCC keeps part of
+// the loop's own state on the stack.
+template <class Texel>
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void texSpan(Color* p, Color* end, uint32_t u, uint32_t v, uint32_t du, uint32_t dv, const Color* pal,
+                    bool transparent, const TexSrc& src) {
+  const Texel texel{src};  // a copy: the Color stores cannot alias it
+  if (transparent) {  // index 0 is see-through
+    do {
+      const uint8_t idx = texel(u, v);
+      if (idx) *p = pal[idx];
+      u += du, v += dv;
+    } while (++p != end);
+  } else {
+    do {
+      *p = pal[texel(u, v)];
+      u += du, v += dv;
+    } while (++p != end);
+  }
 }
 
 void tileRowSpans(const TileLayer& l, uint16_t* out) {
@@ -218,69 +278,73 @@ void Canvas::tilemapRotated(const TileLayer& l, int ax, int ay, int sx, int sy, 
   while ((1 << hs) < th) hs++;
   const int64_t limX = (int64_t)((int)l.w * tw) << 16, limY = (int64_t)((int)l.h * th) << 16;
   const int32_t stepX = 4 * cos_q14, stepY = -4 * sin_q14;  // Q16 layer step per screen pixel; 4 * 16384 = 1.0
+  // Only the band rows inside the screen box of the turned layer. With U = dx*c + dy*s and V = dy*c - dx*s the layer
+  // offsets from the anchor in Q14 (dx, dy = pixel centre - screen point), dy = (s*U + c*V) / (c*c + s*s): exact for
+  // any vector, unit or not. A zero vector keeps every row.
+  int top = by_, bot = by_ + bh_;
+  const int64_t c = cos_q14, s = sin_q14, n2 = c * c + s * s;
+  if (n2) {
+    const int64_t u0 = (int64_t)ax * -16384, u1 = u0 + (int64_t)((int)l.w * tw) * 16384;
+    const int64_t v0 = (int64_t)ay * -16384, v1 = v0 + (int64_t)((int)l.h * th) * 16384;
+    const int64_t first = sy + floorDiv64(s * (s < 0 ? u1 : u0) + c * (c < 0 ? v1 : v0), n2);
+    const int64_t past = sy + floorDiv64(s * (s < 0 ? u0 : u1) + c * (c < 0 ? v0 : v1), n2) + 1;
+    if (first > top) top = first < bot ? (int)first : bot;
+    if (past < bot) bot = past > top ? (int)past : top;
+  }
+  if (top >= bot) return;
   bool plain = true;  // tiles are 0, 1, 2, ... in order: the tile id is the cell index, no lookup needed
   for (int i = 0; i < (int)l.w * l.h && plain; i++) plain = l.tiles[i] == i;
-  // locals: a uint16_t Color store may alias l.w and the struct fields, which would force a reload every pixel
-  const uint8_t* const tiles = l.tiles;
-  const uint8_t* const px = ts.px;
+  // locals: a uint16_t Color store may alias the members, which would force a reload every row
   const Color* const pal = ts.palette;
-  const int lw = l.w, ids = ws + hs;
-  const uint32_t mx = (uint32_t)(tw - 1), my = (uint32_t)(th - 1);
   const bool transparent = ts.transparent;
   const uint16_t* const spans = transparent ? l.row_span : nullptr;
   Color* const buf = buf_;
-  const int w = w_, by = by_, bh = bh_;
-  // one row loop, compiled once per texel fetch
-  auto draw = [=](auto texel) {
-    for (int y = by; y < by + bh; y++) {
-      // Layer point = anchor (times 65536: no shift of a negative value) + inverse turn of (pixel centre - screen
-      // point). With half-pixel integers ox, oy the Q14 vector gives Q16 as 2 * (ox * c + oy * s): exact, so a quarter
-      // turn lands on exact half pixels.
-      const int64_t ox = 1 - 2 * (int64_t)sx, oy = 2 * ((int64_t)y - sy) + 1;
-      const int64_t x0 = (int64_t)ax * 65536 + 2 * (ox * cos_q14 + oy * sin_q14);
-      const int64_t y0 = (int64_t)ay * 65536 + 2 * (oy * cos_q14 - ox * sin_q14);
-      int lo = 0, hi = w;
+  const int w = w_, by = by_;
+  const TexSrc src{ts.px, l.tiles, (uint32_t)l.w << (ws + hs), l.w, ws, hs};
+  const auto span = !plain                ? texSpan<Mapped>
+                    : ws == 3 && hs == 3  ? texSpan<PlainSquare<3>>
+                    : ws == 4 && hs == 4  ? texSpan<PlainSquare<4>>
+                                          : texSpan<PlainAny>;
+
+  // Layer point = anchor (times 65536: no shift of a negative value) + inverse turn of (pixel centre - screen
+  // point). With half-pixel integers ox, oy the Q14 vector gives Q16 as 2 * (ox * c + oy * s): exact, so a quarter
+  // turn lands on exact half pixels. x0, y0 belong to screen column 0; one row down adds 4 * s, 4 * c.
+  const int64_t ox = 1 - 2 * (int64_t)sx, oy = 2 * ((int64_t)top - sy) + 1;
+  int64_t x0 = (int64_t)ax * 65536 + 2 * (ox * cos_q14 + oy * sin_q14);
+  int64_t y0 = (int64_t)ay * 65536 + 2 * (oy * cos_q14 - ox * sin_q14);
+  const auto near = [](int64_t a) { return (uint64_t)(a + (1 << 30)) < (1u << 31); };  // within +-2^30
+  for (int y = top; y < bot; y++, x0 += 4 * sin_q14, y0 += 4 * cos_q14) {
+    int lo = 0, hi = w;
+    // 32-bit divisions unless the row starts far off; then lo * stepY (at most 2^30) cannot overflow either
+    if (w <= 16383 && near(x0) && near(y0)) {
+      clipSpan32((int32_t)x0, stepX, (int32_t)limX, lo, hi);
+      if (lo < hi) clipSpan32((int32_t)y0 + lo * stepY, stepY, (int32_t)limY, lo, hi);
+    } else {
       clipSpan(x0, stepX, limX, lo, hi);
       clipSpan(y0, stepY, limY, lo, hi);
-      if (lo >= hi) continue;
-      uint32_t u = (uint32_t)(x0 + (int64_t)lo * stepX), v = (uint32_t)(y0 + (int64_t)lo * stepY);
-      if (spans) {  // narrow to the non-empty columns of the layer rows this screen row crosses
-        int r0 = (int)(v >> 16), r1 = (int)((v + (uint32_t)(hi - 1 - lo) * (uint32_t)stepY) >> 16);
-        if (r0 > r1) { const int t = r0; r0 = r1; r1 = t; }
-        uint32_t xmin = 0xFFFF, xmax = 0;
-        for (int r = r0; r <= r1; r++) {
-          const uint32_t first = spans[2 * r], past = spans[2 * r + 1];
-          if (first < xmin) xmin = first;
-          if (past > xmax) xmax = past;
-        }
-        if (xmax <= xmin) continue;
-        const int from = lo;
-        clipSpan32((int32_t)(u - (xmin << 16)), stepX, (int32_t)((xmax - xmin) << 16), lo, hi);
-        if (lo >= hi) continue;
-        u += (uint32_t)(lo - from) * (uint32_t)stepX;
-        v += (uint32_t)(lo - from) * (uint32_t)stepY;
-      }
-      Color* row = buf + (y - by) * w;
-      if (transparent) {  // index 0 is see-through
-        for (int i = lo; i < hi; i++, u += (uint32_t)stepX, v += (uint32_t)stepY) {
-          const uint8_t idx = texel(u >> 16, v >> 16);  // inside the layer, so never negative
-          if (idx) row[i] = pal[idx];
-        }
-      } else {
-        for (int i = lo; i < hi; i++, u += (uint32_t)stepX, v += (uint32_t)stepY) row[i] = pal[texel(u >> 16, v >> 16)];
-      }
     }
-  };
-  if (plain) {
-    const uint32_t rowBytes = (uint32_t)lw << ids;
-    draw([=](uint32_t tx, uint32_t ty) {
-      return px[(ty >> hs) * rowBytes + ((ty & my) << ws) + ((tx >> ws) << ids) + (tx & mx)];
-    });
-  } else {
-    draw([=](uint32_t tx, uint32_t ty) {
-      const uint8_t id = tiles[(int)(ty >> hs) * lw + (int)(tx >> ws)];
-      return px[((uint32_t)id << ids) + ((ty & my) << ws) + (tx & mx)];
-    });
+    if (lo >= hi) continue;
+    // inside the layer, so the low 32 bits are the value
+    uint32_t u = (uint32_t)x0 + (uint32_t)lo * (uint32_t)stepX, v = (uint32_t)y0 + (uint32_t)lo * (uint32_t)stepY;
+    if (spans) {  // narrow to the non-empty columns of the layer rows this screen row crosses
+      int r0 = (int)(v >> 16), r1 = (int)((v + (uint32_t)(hi - 1 - lo) * (uint32_t)stepY) >> 16);
+      if (r0 > r1) { const int t = r0; r0 = r1; r1 = t; }
+      uint32_t xmin = 0xFFFF, xmax = 0;
+      for (int r = r0; r <= r1; r++) {
+        const uint32_t first = spans[2 * r], past = spans[2 * r + 1];
+        if (first < xmin) xmin = first;
+        if (past > xmax) xmax = past;
+      }
+      if (xmax <= xmin) continue;
+      const int from = lo;
+      clipSpan32((int32_t)(u - (xmin << 16)), stepX, (int32_t)((xmax - xmin) << 16), lo, hi);
+      if (lo >= hi) continue;
+      u += (uint32_t)(lo - from) * (uint32_t)stepX;
+      v += (uint32_t)(lo - from) * (uint32_t)stepY;
+    }
+    Color* p = buf + (y - by) * w + lo;
+    Color* const end = p + (hi - lo);
+    span(p, end, u, v, (uint32_t)stepX, (uint32_t)stepY, pal, transparent, src);
   }
 }
 

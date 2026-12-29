@@ -780,6 +780,69 @@ static int testRotatedBands() {
   return 0;
 }
 
+// The band rows are limited to the screen box of the turned layer: with a vector that is not unit length every row
+// the layer reaches, its first and last one included, must still be drawn. Band 1 asks row by row.
+static int testRotatedRowBox() {
+  static const int cs[][2] = {{12000, 0}, {0, -12000}, {-12000, 0}, {0, 12000}, {7000, 10000}, {-10000, -7000}};
+  static Color want[MAXPX], got[MAXPX];
+  for (const auto& a : cs)
+    for (int sy : {12, 3, 21}) {
+      RotArgs r{TileLayer{g_rmap, RTW, RTH, &g_rts}, 10, 8, 16, sy, a[0], a[1]};
+      rotRef(g_rts, 10, 8, 16, sy, a[0], a[1], RSW, RSH, want);
+      CHECK(renderTo(got, RSW, RSH, 1, rotJob, &r) == 0);
+      char tag[80];
+      std::snprintf(tag, sizeof tag, "row box (%d,%d) sy=%d", a[0], a[1], sy);
+      CHECK(samePic(tag, want, got, RSW, RSH));
+    }
+  return 0;
+}
+
+// A 3 x 2 tile layer of tw x th tiles against the double model, in plain order (tiles 0, 1, 2, ...: texel fetches of
+// their own for 8 x 8, 16 x 16 and any other size) and with the tiles stored backwards (the mapped path).
+static int testRotatedTileShapes() {
+  static const int shapes[][2] = {{16, 16}, {8, 4}, {4, 16}};
+  static const int cs[][2] = {{16384, 0},     {0, 16384},     {-16384, 0},      {0, -16384},
+                              {9830, 13107},  {-13107, 9830}, {-11585, -11585}, {12000, -5000}};
+  static uint8_t tex[6 * 256], back[6 * 256], map[6] = {0, 1, 2, 3, 4, 5}, mixed[6] = {5, 4, 3, 2, 1, 0};
+  static Color want[MAXPX], got[MAXPX];
+  for (const auto& sh : shapes) {
+    const int tw = sh[0], th = sh[1], n = tw * th, w = 3 * tw, h = 2 * th;
+    for (int i = 0; i < 6 * n; i++) tex[i] = back[(5 - i / n) * n + i % n] = (uint8_t)(i % 5 ? 1 + i % 251 : 0);
+    const int anchors[][2] = {{w / 2, h / 2}, {0, 0}, {w, h}, {w - 1, 1}};
+    for (bool transparent : {false, true}) {
+      const Tileset ts{tex, g_rpal, (uint8_t)tw, (uint8_t)th, transparent};
+      const Tileset backTs{back, g_rpal, (uint8_t)tw, (uint8_t)th, transparent};
+      for (const auto& a : cs)
+        for (const auto& an : anchors) {
+          const double c = a[0] / 16384.0, s = a[1] / 16384.0;
+          int drawn = 0;
+          for (int y = 0; y < RSH; y++)
+            for (int x = 0; x < RSW; x++) {
+              const double dx = x + 0.5 - 16, dy = y + 0.5 - 12;
+              const int lx = (int)std::floor(an[0] + dx * c + dy * s), ly = (int)std::floor(an[1] - dx * s + dy * c);
+              Color v = kClear;
+              if (lx >= 0 && lx < w && ly >= 0 && ly < h) {
+                const int idx = tex[(ly / th * 3 + lx / tw) * n + ly % th * tw + lx % tw];
+                if (idx || !transparent) v = g_rpal[idx];
+              }
+              want[y * RSW + x] = v;
+              drawn += v != kClear;
+            }
+          CHECK(drawn > 0);
+          for (const TileLayer& l : {TileLayer{map, 3, 2, &ts}, TileLayer{mixed, 3, 2, &backTs}}) {
+            RotArgs r{l, an[0], an[1], 16, 12, a[0], a[1]};
+            CHECK(renderTo(got, RSW, RSH, RSH, rotJob, &r) == 0);
+            char tag[96];
+            std::snprintf(tag, sizeof tag, "tiles %dx%d %s (%d,%d) A=(%d,%d) transparent=%d", tw, th,
+                          l.tiles == map ? "plain" : "mapped", a[0], a[1], an[0], an[1], transparent);
+            CHECK(samePic(tag, want, got, RSW, RSH));
+          }
+        }
+    }
+  }
+  return 0;
+}
+
 static int testRotatedEdges() {
   static Color got[MAXPX], want[MAXPX];
   // transparent: the angle-0 picture at S == A is the layer itself; index 0 leaves the clear colour, opaque draws it
@@ -975,7 +1038,8 @@ static int testRotatedRowSpansFar() {
 int main() {
   if (testUnits() || testOrientUnits() || testGolden() || testBandsAndReference() || testTurnedGolden() ||
       testGravityAnchor() || testSpriteEqualsTile() || testEightOrientations() || testRotatedCardinal() ||
-      testRotatedReference() || testRotatedBands() || testRotatedEdges() ||
+      testRotatedReference() || testRotatedBands() || testRotatedRowBox() || testRotatedTileShapes() ||
+      testRotatedEdges() ||
       testRotatedRowSpans() || testRotatedRowSpansFar())
     return 1;
   std::printf("camera OK\n");
